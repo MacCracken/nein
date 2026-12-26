@@ -1,6 +1,6 @@
 # Testing Guide
 
-Last refresh: **2026-11-07** (v1.9.3). Replaces the Rust-era guide that
+Last refresh: **2026-12-24** (v1.9.4). Replaces the Rust-era guide that
 shipped with the v1.0.0 port.
 
 ## Unit Tests
@@ -26,6 +26,33 @@ test groups in the file or copy the relevant blocks into a scratch
 CI runs every `tests/*.tcyr` file via the workflow's auto-discover
 loop, so adding new test files is just dropping them into `tests/`.
 
+## Documentation Examples
+
+A public fn can carry an example that CI builds and runs (1.9.4). It sits in
+the comment above the fn:
+
+```
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var line = str_cstr(rule_render(allow_tcp(22)));
+# >>> syscall(SYS_EXIT, streq(line, "tcp dport 22 accept") == 1);
+# === 1
+```
+
+The `# >>>` lines, at column 0, are one program; `# === N` closes it and says
+what it must exit with. `tests/doctest_prelude.cyr` includes nein's modules
+except `sign` and `mcp`, which need sigil and bote; the example in
+`src/lib/sign.cyr` includes what it needs itself. Write the expected value by
+hand, never from the output.
+
+```sh
+./scripts/doctest.sh                    # all of them
+cyrius doctest src/lib/rule.cyr         # one file
+```
+
+Use the script as the gate: `cyrius doctest` drops an example that has no
+`# ===` line without a word and exits 0. A line `# text` between two `# >>>`
+lines is taken as code, so put remarks at the end of a line.
+
 ## Integration Tests
 
 Apply-layer integration tests need:
@@ -36,8 +63,9 @@ Apply-layer integration tests need:
   runtime via `nein_set_nft_path`; PATH is **not** consulted — see
   threat model T-3)
 
-The integration harness ships in `tests/integration/*.tcyr` — 41 assertions
-(14 `apply_outcome` + 8 `apply_smoke` + 19 `mcp_consume_smoke`) plus
+The integration harness ships in `tests/integration/*.tcyr` — 73 assertions
+(14 `apply_outcome` + 8 `apply_smoke` + 19 `mcp_consume_smoke` + 32
+`diff_apply`) plus
 `nft_load` (1.8.2), `nft_grammar` (1.9.1), `diff_converge` (1.9.2) and
 `nft_family` (1.9.3), run via `cyrius test tests/integration`.
 
@@ -47,6 +75,15 @@ with small `/bin/sh` scripts (through `nein_set_nft_path`, in a fresh
 when nft dies on a signal, is killed at a shortened deadline, or is reaped
 with SIGCHLD ignored: `NEIN_ERR_OUTCOME_UNKNOWN` for an apply, a plain
 failure for a read, and the definite outcomes unchanged.
+
+**`diff_apply` (1.9.4) needs nothing either.** Its stand-in answers
+`nft -a list ruleset` with a listing the test wrote and keeps what `nft -f -`
+is sent, so `nein_diff` runs from end to end: nothing applied when the chain
+is in place or on a dry run, the exact batch when it differs, and an error when
+the listing or the apply fails. It also holds what must stop `nein_diff` before
+it applies anything, for real and on a dry run: a target that does not validate
+(nft is not run at all), a listing with an unbalanced quote, and a live rule
+without a handle, which leaves the other chains of the target alone too.
 
 **`nft_load` has real nft load every builder's output** (`nft -f`, as root
 inside a throwaway user + network namespace via `unshare -rn`, so it needs no
@@ -128,20 +165,23 @@ Two coverage gates run in CI as of v1.6.9, both **ratchets at the
 currently-measured figure** rather than aspirational targets:
 
 - `scripts/test-coverage.sh` — what fraction of the public API surface is
-  called by a test. Floor **89%** (368/411, 1.9.2 and 1.9.3; it was 64% at
+  called by a test. Floor **90%** (371/411, 1.9.4; it was 64% at
   1.6.9 and 71% at 1.9.1). Reference coverage: a fn called once counts, so it catches
   "shipped an API, never tested it" and nothing finer. `--list` names every
-  uncovered fn by module; at 1.9.2 the 43 left are accessors of bridge,
-  policy, netns, geoip and mesh, `nein_diff` / `diff_apply` (they run nft) and
-  `status_raw_ruleset`.
-- `scripts/doc-coverage.sh` — doc-comment coverage. Floor **19%** (80/411),
+  uncovered fn by module; at 1.9.4 the 40 left are accessors of bridge,
+  policy, netns, geoip and mesh, and two fns of apply that other public fns
+  call.
+- `scripts/doc-coverage.sh` — doc-comment coverage. Floor **20%** (83/411),
   low by the shape of the surface rather than neglect: the logic-carrying
   modules are at or near 100% and the deficit is one-line accessors.
 
-**`cyrius coverage --min` is deliberately NOT wired.** It measures *reference*
-coverage from an entry point — a dead-code metric — and on this tree its
-default mode walks only `src/main.cyr` and reports 1/1 = 100%, so it would
-pass vacuously while measuring nothing.
+**`cyrius coverage --min` is not wired.** It measures reference coverage of
+`src/`, as `scripts/test-coverage.sh` does, and at cyrius 6.7.24 reports nearly
+the same figure (370/410). (Through 1.6.9 its default mode walked only
+`src/main.cyr` and reported 1/1 = 100%.) `cyrius coverage --exec` says more: it
+runs every `.tcyr` and counts the fns a run enters, 409 of 410 at 1.9.4. The
+one left is `flush_ruleset`, which `apply_smoke` calls only as root. No gate
+uses the figure yet.
 
 ## Benchmarks
 
@@ -154,6 +194,15 @@ live diff of a 100-rule chain already in place, in nein's spelling and in
 nft's, the address canonicalizer and the counter-state strip, and (since
 1.9.3) validating the large bridge firewall, whose nat chains the hook walk
 scans.
+
+**The suite runs in 20 passes** (1.9.4): each benchmark does a twentieth of its
+iterations per pass, so all 64 are timed from the start of the run to its end.
+Timed in one go, a benchmark of a few milliseconds could fall wholly into a
+stretch where another program had the core's second hardware thread, and it alone
+read half as fast. On a busy machine 15 of 26 runs then had a benchmark over the
+gate's limit, 20 different ones, and none of 26 has with passes. Add a benchmark
+as one `_bench(name, &fn, iterations)` line in `_bench_pass`, with a multiple of
+20 iterations.
 
 ⚠ **Code layout moves single benchmarks.** Adding includes to the bench
 binary (1.9.0: the sign and MCP modules) moved `firewall_1000_rules_validate`
@@ -188,10 +237,16 @@ fires on > 90% (ns-bracket, abs > 50ns; `validate_iface` 120%) or
 > 80% (µs-bracket, abs ≥ 2µs) slowdown per benchmark, and on any
 benchmark in the baseline that the current run does not produce
 (`**MISSING**`). Its summary states its own coverage:
-`48 checked of 48 in the baseline, 0 new, 0 missing, 0 regressions`.
+`64 checked of 64 in the baseline, 0 new, 0 missing, 0 regressions (best of 3 runs)`.
 If "checked" is ever below the baseline count, something was not
 compared. Through 1.8.0 every result printed in fractional µs / ms
 went uncompared without a word: 27 of 48 benchmarks.
+
+Since 1.9.4 the gate runs the suite three times (`BENCH_RUNS`) and judges each
+benchmark by its best run. If one is over its limit, or the machine factor is,
+it runs the suite three more times and judges the best of all runs, up to nine
+in all (`BENCH_MAX_RUNS`), before it fails. `scripts/bench-track.sh` records the
+best of nine. A real slowdown is there in every run, so more runs do not hide it.
 
 ```sh
 ./scripts/bench-regression.sh           # default thresholds
@@ -255,10 +310,8 @@ reaches the verifier shows. Also clean under `--bounds` and `--poison=ab`. (Thro
 iterations under a 10-second wall clock timeout per file"; neither the
 iteration count nor the timeout ever existed.)
 
-A property-based harness over synthetic `nft list ruleset -a` output is the
-strongest open hardening item on the roadmap — hand-curated inputs have now
-missed two memory-safety bugs in the live-rule parser that a fuzzer would
-have found.
+`diff_parse_live` exists because hand-curated inputs had missed two
+memory-safety bugs in the live-rule parser that a fuzzer would have found.
 
 ## What CI Runs
 
@@ -278,6 +331,7 @@ The current CI workflow (`.github/workflows/ci.yml`) gates:
 - API-surface snapshot diff (`scripts/api-surface.sh check`)
 - Doc-coverage floor (`scripts/doc-coverage.sh`)
 - Test-coverage floor (`scripts/test-coverage.sh`)
+- Documentation examples (`scripts/doctest.sh`)
 - Supply-chain policy (`scripts/supply-chain.sh`)
 - Bench-regression gate (`scripts/bench-regression.sh`)
 - Security scan (sys_system / hardcoded paths / large fn-scope buffers)
@@ -301,6 +355,7 @@ cyrius test tests && cyrius bench tests/nein.bcyr && cyrius fuzz
 ./scripts/api-surface.sh check
 ./scripts/doc-coverage.sh
 ./scripts/test-coverage.sh
+./scripts/doctest.sh
 ./scripts/supply-chain.sh
 ./scripts/bench-regression.sh
 # dist bundles must be regenerated and committed

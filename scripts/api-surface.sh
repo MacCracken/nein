@@ -95,7 +95,9 @@ case "$cmd" in
     else
       echo "BREAKING: nein public-fn surface drifted from snapshot:"
       echo "(- = removed since snapshot; + = added since snapshot)"
-      diff -u "$SNAPSHOT" "$LIVE" | tail -n +3 | head -200
+      # diff exits 1 on a difference: without `|| true`, pipefail with `set -e`
+      # ended the script here and the lines below never printed (1.9.4).
+      diff -u "$SNAPSHOT" "$LIVE" | tail -n +3 | head -200 || true
       echo ""
       echo "If intentional, regenerate:"
       echo "  scripts/api-surface.sh update"

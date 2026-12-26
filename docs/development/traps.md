@@ -1,6 +1,6 @@
 # Traps
 
-Last refresh: **2026-11-07** (v1.9.3).
+Last refresh: **2026-12-24** (v1.9.4).
 
 Things that looked right, were wrong, and cost a round of investigation each.
 Kept so the next person does not re-step in them. This is reference, not a plan:
@@ -19,16 +19,22 @@ especially a gate or tool that reports green over input it did not examine.
 the **tag only**, so the once-idiomatic `if (is_err_result(vr) == 1) { return vr; }`
 returns the payload alone and the caller reads an `Err` as **success**. 104 nein
 sites were on that path. Bind both halves and propagate with `return Err(v);`.
-The compiler now warns, and the type-check gate enforces it — see the next item
-for why that gate cannot filter on the warning's text.
+The compiler now warns, and the type-check gate enforces it. Prose does not get
+that warning: three README examples still bound a `Result` to one name, or
+called `payload()`, which no longer exists, and did not compile until 1.9.4
+built every snippet. An example the build runs (`# >>>`, `scripts/doctest.sh`)
+cannot drift that way.
 
 **A gate must not share a defect with the thing it checks (1.6.11).** cyrius
-6.6.x warns on `return None();` even though `lib/tagged.cyr` documents the
-nullary constructor as correctly tag-only — and the false positive's message is
+6.6.x warned on `return None();` even though `lib/tagged.cyr` documents the
+nullary constructor as correctly tag-only — and the false positive's message was
 **byte-identical** to a real propagation trap's. Filtering the text would have
-made the gate green while blinding it to the class above. The gate instead reads
-the reported source line, deriving the exemption a different way than the
-message. Injection-verified. If you ever relax this gate, re-run that injection.
+made the gate green while blinding it to the class above, so the gate read the
+reported source line instead. cyrius 6.7.24 warns only on the real trap, and
+1.9.4 took the exemption out, with two others that matched nothing any more:
+an exemption outlives its reason without a sign. If you ever relax this gate,
+inject the real trap (a pair-returning fn with `return vr;` on one path) and
+see the step fail.
 
 **A gate's count is part of its claim — make it fail when the count is short (1.8.1).**
 "0 regressions" from a gate that compared 21 of 48 benchmarks, and "all declared or
@@ -38,6 +44,17 @@ did not match, a glob that did not recurse. The fix in both is the same shape: d
 the set the gate SHOULD cover independently of the set it managed to read (the
 baseline's benchmark list; a recursive `find`), and fail on the difference. When you
 add a gate, ask what it does with input it cannot parse.
+
+**A pipe into a reader that leaves early lies under `set -o pipefail` (1.6.9,
+twice more at 1.9.4).** `grep -q`, `awk '… exit'` and `head` leave once they have
+what they want, the writer dies of SIGPIPE, and pipefail reports a failure.
+`scripts/test-coverage.sh` met it at 1.6.9 with `grep -q`. The supply-chain gate
+had the same, and called an accepted module "neither declared nor accepted" in
+1 run of 25 on a busy machine. It also had the `awk` form, which nobody looked
+for because the note here named only `grep`: under `set -e` that one ends the
+script with exit 141 and no message. Give the reader a file or a here-string:
+`grep -q PATTERN <<< "$text"`. To see such a fault on demand, make the text
+larger than a pipe holds (64 KiB): then it fails every time.
 
 **A gate that passes here can fail where it actually runs (1.8.2).** The 1.8.2 benchmark baseline
 was recorded on the release machine and the bench gate checked here — 48 of 48, 0 regressions — and
@@ -68,21 +85,21 @@ gets past it but leaves the old tags' commit rows beside the new ones. What work
 `lib sync` → `deps` → `deps --verify` once more and checking the lock is byte-identical. Expect one
 commit row per dep and as many hash rows as files in `lib/`.
 
-**Removing `[deps.sigil]` / `[deps.patra]` to silence `refusing to overwrite
-stdlib leaf` makes things worse (1.6.11).** The pins look inert — cyrius treats
-both as stdlib leaves and skips the dep artifact, so `lib/sigil.cyr` is
-byte-identical to the toolchain snapshot. But the sections are load-bearing for
-their *exclusion* effect: without them libro's sidecar resolves its thin sigil
-sub-bundles (`sigil-mldsa`, `sigil-x509`, …) into `lib/`, colliding with the
-full bundle across dozens of `duplicate fn` warnings. Measured, not guessed.
+**Removing `[deps.sigil]` / `[deps.patra]` breaks the build (1.6.11, measured
+again at 1.9.4).** nein calls no patra symbol and cyrius ships both as stdlib
+leaves, so the sections look inert. Without them libro's own pins resolve
+instead, and those bring thin sigil sub-bundles (`sigil-mldsa`, `sigil_sha256`,
+…) into `lib/` beside no full `sigil.cyr`: the build falls back to the
+toolchain's, prints 288 `duplicate fn` warnings and fails.
 
-**sigil and patra pin the toolchain snapshot's fold, not their newest tag (1.8.0).** cyrius
-keeps the snapshot's `lib/sigil.cyr` over the dep artifact, so whatever the pin says, the
-snapshot's sigil is what compiles. At 1.8.0 the newest sigil tag eligible for 6.7.9 was 3.13.15
-but the 6.7.9 snapshot folds 3.13.11; pinning 3.13.15 put a commit in `cyrius.lock` for code
-that never reached the binary. Read the version from `~/.cyrius/versions/<pin>/lib/sigil.cyr`
-and confirm with `cmp lib/sigil.cyr ~/.cyrius/deps/sigil/<tag>/dist/sigil.cyr`. The full rule
-is in [`dependencies.md`](dependencies.md).
+**Which sigil compiles has changed with the toolchain (1.8.0, 1.9.4).** At
+cyrius 6.7.9 the toolchain's own copy of sigil won over nein's pin, so pinning
+the newest tag put a commit in `cyrius.lock` for code that never reached the
+binary. At 6.7.24 nein's pin wins: it carries 3.14.10 where the toolchain
+bundles 3.14.9, and `lib/sigil.cyr` is the tag's bundle. Do not reason about it
+after a pin move, compare: `cmp lib/sigil.cyr
+~/.cyrius/deps/sigil/<tag>/dist/sigil.cyr`. The rule is in
+[`dependencies.md`](dependencies.md).
 
 **A function-pointer call reads a `Result` as its tag (1.9.0).** `fncall2(fp, a,
 b)` returns one register. A callee that returns a `Result` hands back its tag —
@@ -116,6 +133,17 @@ unchanged: 1.9.1's keyword rows moved where its `"new"` / `"established"`
 literals land. A dummy 1- or 3-byte string literal placed before it brought it
 back to 88–91 ns; 7 bytes or more, 124–128; padding *code* before it did
 nothing. Try both kinds of padding before calling a move a cost.
+
+**Repeating a measurement does not remove what it meets every time (1.9.4).** The
+bench gate failed on a busy machine with nothing slower. Best of three runs, and
+then best of nine, made that rarer, and one gate still failed with the machine
+factor at 1.00: the first four benchmarks of the suite read about half as fast in
+all nine runs, and nothing else did. A core whose second hardware thread is busy
+runs at half speed for tens of milliseconds, and those four take 3 to 18 ms each.
+The gate divides out what slows the whole suite, so every benchmark has to meet
+the same conditions. Since the suite runs in 20 passes, no benchmark was more than
+27% over in 24 runs of the gate at load 18 to 49. Before you raise a limit or a
+repeat count, look at which rows are off and where in the run they sit.
 
 **Injection-safe is not the same as parseable (1.9.1).** Every validator
 since 1.0 asked "can this value inject a command?" and none asked "can nft
@@ -180,16 +208,20 @@ mutant found it, and so did the next one: the quota-usage token-end check had
 no test at all. Mutate each condition you wrote, and keep a test per mutant
 that dies, not per feature.
 
-Three toolchain subcommands do **not** do what their names suggest, and each
-cost a round of investigation:
+Four toolchain subcommands do **not** do what their names suggest, and each
+cost a round of investigation. Two of them changed since; measure again before
+quoting this list:
 
 - `cyrius deny` is an **include-path checker** (absolute paths, `../`
   traversal). It takes no allow-list and cannot carry a licence or source
   policy — that is `scripts/supply-chain.sh`.
-- `cyrius coverage --min` measures **reference** coverage from an entry point.
-  On this tree its default mode walks only `src/main.cyr` and reports
-  1/1 = **100%**, so `--min 80` would pass vacuously while measuring nothing.
-  Do not wire it.
-- `cyrius doc --check` does the right analysis but **exits 0 regardless**, and
-  only examines the one file handed to it. `scripts/doc-coverage.sh` sums it
-  and supplies the exit code.
+- `cyrius coverage --min` measures **reference** coverage: a fn named in a test
+  counts. Through 1.6.9 its default mode walked only `src/main.cyr` and
+  reported 1/1 = 100%. At 6.7.24 it walks `src/` and reports 370/410 = 90%.
+  `--exec` runs the tests and counts the fns they enter: 409/410.
+- `cyrius doc --check` exits with the **number** of undocumented fns, so it
+  passes only at 100%. It exited 0 whatever it found when the gate was written
+  (6.5.33). `scripts/doc-coverage.sh` sums it and gates at a floor.
+- `cyrius doctest` runs the `# >>>` examples of **one file**, and drops an
+  example that has no `# === N` line without a word: not run, not counted, exit
+  0. `scripts/doctest.sh` counts the examples itself and fails on a difference.

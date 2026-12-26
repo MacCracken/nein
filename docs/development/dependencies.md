@@ -1,6 +1,6 @@
 # Dependencies
 
-Last refresh: **2026-11-07** (v1.9.3, cyrius 6.7.18).
+Last refresh: **2026-12-24** (v1.9.4, cyrius 6.7.24).
 
 Why each entry in `cyrius.cyml`'s `[deps]` block exists, and why the
 resolution order is what it is. This file is the prose home for that
@@ -87,34 +87,31 @@ It is an explicit `[deps.sigil]` git pin instead — see below.
 
 ## `[deps.*]` — git pins
 
-| Dep | Tag (v1.9.3) | Bundle | Why |
+| Dep | Tag (v1.9.4) | Bundle | Why |
 |-----|--------------|--------|-----|
-| `libro` | 2.11.3 | `dist/libro.cyr` | bote's manifest graph references it |
-| `majra` | 2.13.0 | `dist/majra.cyr` | bote's manifest graph references it |
-| `bote-core` | 3.8.15 | `dist/bote-core.cyr` | MCP core, transport-free bundle |
-| `sigil` | 3.13.15 | `dist/sigil.cyr` | Ed25519 + sha256 + hex for `sign.cyr` |
-| `patra` | 1.16.6 | `dist/patra.cyr` | libro's audit store links it |
+| `libro` | 2.15.0 | `dist/libro.cyr` | bote's manifest graph references it |
+| `majra` | 2.13.1 | `dist/majra.cyr` | bote's manifest graph references it |
+| `bote-core` | 3.9.0 | `dist/bote-core.cyr` | MCP core, transport-free bundle |
+| `sigil` | 3.14.10 | `dist/sigil.cyr` | Ed25519 + sha256 + hex for `sign.cyr` |
+| `patra` | 1.17.3 | `dist/patra.cyr` | libro's audit store links it |
 
 `libro` + `majra` are declared **before** `bote-core` because bote's graph
 references them and Cyrius resolves single-pass.
 
-**How the tags are chosen.** Two rules, because two kinds of pin:
+**How the tags are chosen.** One rule since 1.9.4: the newest tag whose own
+`[package].cyrius` pin is **at or below** nein's. A dep pinned higher may use
+language or stdlib that nein's toolchain does not have. At 1.9.4 that holds two
+back: sigil from 3.14.11 and patra from 1.17.4 pin cyrius 6.8.0 or later.
 
-- **libro, majra, bote-core** — the newest tag whose own `[package].cyrius` pin
-  is **at or below** nein's. A dep pinned higher may use language or stdlib that
-  nein's toolchain does not have.
-- **sigil, patra** — **the version the pinned toolchain snapshot folds**, read
-  from the `# Version:` line of `~/.cyrius/versions/<pin>/lib/sigil.cyr` and
-  `…/patra.cyr`. The snapshot ships both as stdlib leaves, and for sigil cyrius
-  keeps the snapshot copy over the dep artifact (`refusing to overwrite stdlib
-  leaf 'sigil'`), so the snapshot's version is what compiles whatever the pin
-  says. Pinning that version keeps the pin, `cyrius.lock` and the compiled code
-  in agreement. Every release through 1.7.1 did this, which is why the first rule
-  looked sufficient: at 6.6.20 the newest eligible sigil happened to be the
-  snapshot's. At 6.7.9 it is not — 3.13.12–3.13.15 also pin 6.7.9 but were tagged
-  after the 6.7.9 snapshot folded **3.13.11** — and pinning 3.13.15 recorded a
-  commit in the lock for code that never reached the binary. Confirm with
-  `cmp lib/sigil.cyr ~/.cyrius/deps/sigil/<tag>/dist/sigil.cyr`.
+Through 1.9.3 sigil and patra had a rule of their own: pin the version the
+toolchain snapshot bundles, because cyrius kept the snapshot's `lib/sigil.cyr`
+over the dep's, and a newer pin put a commit in the lock for code that never
+reached the binary (measured at 6.7.9, 1.8.0). At 6.7.24 nein's pin is what
+compiles: the snapshot bundles sigil 3.14.9, nein pins 3.14.10, and
+`lib/sigil.cyr` is byte for byte the 3.14.10 tag's bundle. Confirm after a move
+with `cmp lib/sigil.cyr ~/.cyrius/deps/sigil/<tag>/dist/sigil.cyr`. cyrius says
+`./lib/ shadows version-pinned …` where the two differ;
+`CYRIUS_NO_WARN_SHADOW_LIB=1` silences it.
 
 | Release | cyrius | libro | majra | bote-core | sigil | patra |
 |---|---|---|---|---|---|---|
@@ -126,14 +123,11 @@ references them and Cyrius resolves single-pass.
 | 1.9.1 | 6.7.18 | 2.11.3 | 2.13.0 | 3.8.9 | 3.13.15 | 1.16.6 |
 | 1.9.2 | 6.7.18 | 2.11.3 | 2.13.0 | 3.8.15 | 3.13.15 | 1.16.6 |
 | 1.9.3 | 6.7.18 | 2.11.3 | 2.13.0 | 3.8.15 | 3.13.15 | 1.16.6 |
+| 1.9.4 | 6.7.24 | 2.15.0 | 2.13.1 | 3.9.0 | 3.14.10 | 1.17.3 |
 
-Since 1.8.1 every pin is its repo's newest release and all the rules agree: bote
-3.8.15 (3.8.9 at 1.9.1, 3.8.0 at 1.9.0, 3.7.6 at 1.8.2, 3.7.5 at 1.8.1) pins cyrius 6.7.18 and libro 2.11.3 + majra 2.13.0, and libro 2.11.3 pins
-exactly the sigil 3.13.15 / patra 1.16.6 the 6.7.18 snapshot folds. At 1.8.0 the
-rules disagreed: libro 2.11.0 asked for
-sigil 3.13.12, and nein's root pin won (`cyrius deps` printed `sigil 3.13.12
-(wanted by libro) not used`), which is the pin's second job, below. To list the
-candidates:
+nein's root pin also decides between two versions of one dep: libro 2.15.0 asks
+for sigil 3.14.9, and `cyrius deps` prints `sigil 3.14.9 (wanted by libro) not
+used; 3.14.10 (the root) resolved first`. To list the candidates:
 
 ```bash
 for t in $(git -C ../libro tag --sort=-v:refname | head -20); do
@@ -221,21 +215,25 @@ dropped 6 → 5 commit-pinned.
 `cyrius lib sync` copies the declared `[deps].stdlib` subset into
 `./lib/`, plus whatever those modules `include`. `cyrius deps` then adds
 whatever each git dep's `.deps` sidecar requires on top. Neither set
-appears in `cyrius.cyml`. At v1.8.1 there are **71 files in `lib/`
-against 31 declared stdlib modules** (63 at v1.7.1 and v1.8.0, 74 at v1.6.8, 77 at v1.7.0).
+appears in `cyrius.cyml`. At v1.9.4 there are **69 files in `lib/`
+against 31 declared stdlib modules** (71 at v1.8.1–v1.9.3, 63 at v1.7.1 and v1.8.0, 74 at v1.6.8, 77 at v1.7.0).
 
-Collapsing arch/platform variants and counting a family directory as one module, 8 arrive undeclared:
+Collapsing arch/platform variants and counting a family directory as one module, 12 arrive undeclared:
 
 | Module | Pulled by | Notes |
 |---|---|---|
 | `alloc_cx` | `lib/alloc.cyr` | cx bytecode allocator peer (cyrius 6.6.5+). No cx target in nein. |
+| `alloc_scope` | `lib/alloc.cyr` | The state behind `alloc_push` / `alloc_pop` (cyrius 6.7.19). Arrived at 1.9.4. |
 | `poison` | `lib/alloc.cyr`, `lib/freelist.cyr` | Allocator poisoning behind `cyrius fuzz --poison` (6.6.18). Inert unless enabled. |
 | `boxed` | `lib/tagged.cyr` | Boxed Result/Option surface (6.6.0). |
 | `hashseed` | `lib/hashmap.cyr` | Per-process hash seed (hash-flooding DoS). |
-| `mmap` | `lib/freelist.cyr`, `lib/thread.cyr` | |
-| `sys` | `lib/sigil.cyr`, sigil's sidecar | sigil's `agnosys_uname` calls `sys_uname`. |
+| `mmap` | `lib/freelist.cyr`, `lib/thread.cyr`; since cyrius 6.7.19 also `args`, `io`, `regex`, `thread_local` | |
+| `sys` | `lib/sigil.cyr`, `lib/bote-core.cyr`, and both sidecars | sigil's `agnosys_uname` calls `sys_uname`. |
 | `math` | `lib/bayan.cyr` | Arrived at 1.8.1 (cyrius 6.7.18 snapshot). |
-| `unicode` (`lib/unicode/`, 7 files) | `lib/bayan.cyr` | casefold / categories / normalize tables. Arrived at 1.8.1. A family directory counts as one module, as in a `.deps` sidecar; check 8 walks subdirectories since 1.8.1 (it globbed the top level only and could not see this one). |
+| `cpuid` | `lib/math.cyr` | May this CPU run FMA / AVX2 (cyrius 6.7.23). Arrived at 1.9.4. |
+| `tls_hostid` | `lib/net.cyr` | Host-name classification for `net`'s IPv6 literal parser (cyrius 6.7.22): one file, not the TLS stack. Arrived at 1.9.4. |
+| `chrono_tz` | nothing | Local time (cyrius 6.7.23). `cyrius lib sync` copies it beside the declared `chrono`. Arrived at 1.9.4. |
+| `unicode` (`lib/unicode/`, 1 file) | `lib/regex.cyr` | The UTF-8 decoder, since cyrius 6.7.22. From 1.8.1 to 1.9.3 these were seven files of casefold / categories / normalize tables that `lib/bayan.cyr` included; bayan 1.11.7 includes none. A family directory counts as one module, as in a `.deps` sidecar; check 8 walks subdirectories since 1.8.1 (it globbed the top level only and could not see this one). |
 
 `hashmap_fast` is also vendored beside `hashmap` and nothing includes it;
 the gate folds `_fast` onto its base module.

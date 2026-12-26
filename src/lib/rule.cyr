@@ -1287,6 +1287,12 @@ fn _rule_family_needs(r: i64, fam: i64): i64 {
 # Convenience functions
 # ================================================================
 
+# Accept TCP to `port`. A rule is built, then rendered as one line of nft:
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var line = str_cstr(rule_render(allow_tcp(22)));
+# >>> syscall(SYS_EXIT, streq(line, "tcp dport 22 accept") == 1);
+# === 1
 fn allow_tcp(port: i64): i64 {
     var r = rule_new(verdict_accept());
     rule_add_match(r, match_protocol(PROTO_TCP));

@@ -5,7 +5,7 @@ set -euo pipefail
 # the test suite.
 #
 # This is the gate CLAUDE.md's "minimum 80%+ coverage target" was always
-# reaching for, and it is NOT what `cyrius coverage` provides — see below.
+# reaching for.
 #
 # WHAT IT MEASURES: for every fn in docs/api-surface.snapshot (the same
 # definition of "public" that scripts/api-surface.sh gates on), whether any
@@ -18,15 +18,14 @@ set -euo pipefail
 # v1.6.7 dry_run bug survived precisely because the behaviour had no test).
 # It cannot tell you the tests are good.
 #
-# WHY NOT `cyrius coverage --min`: that subcommand measures *reference*
-# coverage — whether a fn is referenced from an entry point, i.e. a dead-code
-# metric, and it says so in its own output ("a floor, not a correctness
-# proof"). Worse, on this tree its default mode walks only src/main.cyr and
-# reports 1/1 = 100%, so `cyrius coverage --min 80` passes vacuously while
-# measuring nothing. A gate that cannot fail is worse than no gate, because it
-# makes CLAUDE.md's claim look enforced. `--full` swings the other way and
-# reports 63/2634 = 2%, dominated by unreferenced vendored stdlib. Neither
-# number is about nein's tests.
+# WHY NOT `cyrius coverage --min`: it could not gate when this was written (at
+# 1.6.9 its default mode walked only src/main.cyr and reported 1/1 = 100%, so
+# any `--min` passed). It walks src/ now, and at cyrius 6.7.24 reports 370/410
+# = 90%, the same kind of number as this one. This script stays because it
+# counts from docs/api-surface.snapshot, the list the API gate holds.
+# `cyrius coverage --exec` measures more: which fns a test run enters (409/410
+# at 6.7.24, all but flush_ruleset, which only a root run may call). No gate
+# uses it yet.
 #
 # THRESHOLD IS A RATCHET. The floor is the measured figure when last raised.
 # Raise it as coverage improves; never lower it to make a build pass.
@@ -45,8 +44,9 @@ cd "$REPO_ROOT"
 # every 1.9.0 fn tested. 1.9.1: 295/411 = 71%, the live-command layer's
 # name refusals and validate_nft_name tested. 1.9.2: 368/411 = 89%, every
 # struct accessor of rule / nat / chain / set / table / engine round-tripped
-# and the diff's canonical form tested.
-MIN_PCT=89
+# and the diff's canonical form tested. 1.9.4: 371/411 = 90%, nein_diff,
+# diff_apply and status_raw_ruleset run against a stand-in nft.
+MIN_PCT=90
 LIST=0
 
 while [ $# -gt 0 ]; do

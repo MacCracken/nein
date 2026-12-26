@@ -84,7 +84,6 @@ fn firewall_render(fw: i64): Str {
     return str_builder_build(sb);
 }
 
-# --- Validate all tables, chains, and contents ---
 # Validate, then render (1.8.2, audit I-5 / S-7). `firewall_render` does not
 # validate: it is the raw renderer `apply_firewall` calls AFTER its own
 # `firewall_validate`. A consumer that renders for a path nein does not
@@ -94,6 +93,20 @@ fn firewall_render(fw: i64): Str {
 # validator rejects it). This is the safe form in one call: Ok(Str) with the
 # rendered ruleset, or the validation Err. Bind both halves:
 #     var t, v = firewall_render_checked(fw);
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var fw = firewall_new();
+# >>> var t = table_new("filter", FAMILY_INET);
+# >>> var c = chain_base("input", CHAIN_FILTER, HOOK_INPUT, 0, POLICY_DROP);
+# >>> chain_add_rule(c, allow_established());
+# >>> chain_add_rule(c, deny_source("10.99.0.0/16"));
+# >>> table_add_chain(t, c);
+# >>> firewall_add_table(fw, t);
+# >>> var ok, text = firewall_render_checked(fw);
+# >>> chain_add_rule(c, deny_source("10.99.0.0/16; flush ruleset"));
+# >>> var bad, code = firewall_render_checked(fw);
+# >>> syscall(SYS_EXIT, is_ok(ok) == 1 && nein_err_code(bad, code) == NEIN_ERR_INVALID_RULE);
+# === 1
 fn firewall_render_checked(fw: i64): i64 {
     var vt, vv = firewall_validate(fw);
     if (is_err_result(vt) == 1) { return Err(vv); }
@@ -212,6 +225,24 @@ fn _fw_bases_ok(t: i64, tg: i64, nd: i64): i64 {
     return 1;
 }
 
+# Validate every table, chain and rule of `fw`: each value against nft's
+# grammar, each rule against its table's family and the hooks of the base chains
+# that reach it. Ok(0), or Err(NEIN_ERR_INVALID_RULE) at the first refusal.
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var fw = firewall_new();
+# >>> var t = table_new("fwd_ports", FAMILY_IP);
+# >>> var c = chain_base("pre", CHAIN_NAT, HOOK_PREROUTING, 0 - 100, POLICY_ACCEPT);
+# >>> chain_add_nat_rule(c, port_forward(8080, "172.17.0.2", 80));
+# >>> table_add_chain(t, c);
+# >>> firewall_add_table(fw, t);
+# >>> var a, a_v = firewall_validate(fw);              # dnat at prerouting loads
+# >>> var d = chain_base("in", CHAIN_FILTER, HOOK_INPUT, 0, POLICY_ACCEPT);
+# >>> chain_add_nat_rule(d, port_forward(8081, "172.17.0.2", 80));
+# >>> table_add_chain(t, d);
+# >>> var b, b_v = firewall_validate(fw);              # below a filter chain it does not
+# >>> syscall(SYS_EXIT, is_ok(a) == 1 && is_err_result(b) == 1);
+# === 1
 fn firewall_validate(fw: i64): i64 {
     var tables = firewall_tables(fw);
     var tlen = vec_len(tables);

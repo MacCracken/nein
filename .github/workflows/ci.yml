@@ -35,8 +35,11 @@ jobs:
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          # Download, then run. In `curl … | sh` a failed download is an empty
+          # script, which succeeds, and the next step finds no `cyrius`.
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Verify toolchain
@@ -131,81 +134,32 @@ jobs:
           echo "nein (x86_64): $(wc -c < build/nein) bytes"
 
       - name: Type-check (CYRIUS_TYPE_CHECK=1)
-        # Cyrius v5.10.26+ ships type-check default-on (cstring / Str
-        # annotations on stdlib + nein's annotated surface). Filter stdlib
-        # self-flags (`warning:lib/...`) and known-tracked
-        # `large static data` (roadmap v1.3.0 — str_builder audit); any
-        # OTHER nein-side warning fails the build. Tempfile routing
-        # because $(...) drops null bytes from cyrius's stderr stream —
-        # same workaround agnostik uses.
+        # The type checker's warnings on nein's own sources fail the build.
+        # Warnings in lib/ (stdlib and dep bundles) are not nein's to fix.
+        #
+        # `cyrius` prints its "compile SRC -> OUT [arch] " progress line
+        # WITHOUT a trailing newline, so the first warning of a build lands
+        # behind it and `^warning:` cannot see it. Put every warning on a line
+        # of its own first (1.6.10).
+        #
+        # Through 1.9.3 three kinds of warning were let through: `return
+        # None();` in a pair-returning fn, `refusing to overwrite stdlib leaf`,
+        # and `large static data`. cyrius 6.7.24 gives none of them on this
+        # tree, so a warning of any kind fails now.
         run: |
           tmp=$(mktemp)
-          CYRIUS_TYPE_CHECK=1 cyrius build src/main.cyr build/nein-tc > "$tmp" 2>&1
-          # Normalize before grepping (1.6.10). `cyrius` prints its
-          # "compile SRC -> OUT [arch] " progress line WITHOUT a trailing
-          # newline, so the FIRST warning of every build is concatenated onto
-          # it and is invisible to a `^warning:` match — verified: 10
-          # occurrences of "warning:" in the output, 9 visible to the grep.
-          # Today the swallowed one happens to be a lib/ warning the filter
-          # would drop anyway, but that is luck, not design: a nein-side
-          # warning landing first would have sailed through this gate. Split
-          # every embedded warning onto its own line first.
-          sed 's/ warning:/\nwarning:/g' "$tmp" > "$tmp.n"
-
-          # `refusing to overwrite stdlib leaf` (1.6.11): cyrius 6.6.x reports
-          # this for sigil + patra because nein pins both as [deps.*] AND the
-          # toolchain ships them as stdlib leaves, so the dep artifact is skipped.
-          # The pins stay anyway — REMOVING them was measured and is worse: libro's
-          # sidecar then resolves its THIN sigil sub-bundles (sigil-mldsa,
-          # sigil-x509, ...) into lib/, colliding with the full bundle across dozens
-          # of `duplicate fn` warnings. A resolver notice, not a code defect; named
-          # explicitly so a DIFFERENT resolver warning still fails the gate.
-          grep -E "^warning:" "$tmp.n" \
-            | grep -vE "^warning:lib/" \
-            | grep -v "large static data" \
-            | grep -v "refusing to overwrite stdlib leaf" \
-            > "$tmp.c" || true
-
-          # cyrius 6.6.x's pair-return check does not exempt the NULLARY variant
-          # constructor. `None()` carries no payload so it needs no second register,
-          # and lib/tagged.cyr says so in as many words: "None() returns its tag
-          # ALONE and is correctly NOT pair-returning". The compiler warns anyway.
-          #
-          # The message text of that false positive is IDENTICAL to a real
-          # propagation trap, so filtering on the TEXT would blind this gate to the
-          # exact class cyrius 6.6.0 introduced. Decide from the SOURCE LINE instead
-          # — derived a different way than the message: a real trap returns a bound
-          # variable (`return vr;`); a nullary return is literally `return None();`.
-          # Anything else still fails.
-          : > "$tmp.real"
-          while IFS= read -r w; do
-            loc=${w#warning:}
-            f=$(printf '%s' "$loc" | cut -d: -f1)
-            l=$(printf '%s' "$loc" | cut -d: -f2)
-            keep=1
-            case "$w" in
-              *"pair on another path"*)
-                if [ -f "$f" ] && printf '%s' "$l" | grep -qE '^[0-9]+$'; then
-                  src=$(sed -n "${l}p" "$f" | tr -d '[:space:]')
-                  case "$src" in
-                    *"returnNone();"*) keep=0 ;;
-                  esac
-                fi
-                ;;
-            esac
-            [ "$keep" = 1 ] && printf '%s\n' "$w" >> "$tmp.real"
-          done < "$tmp.c"
-
-          exempt=$(( $(wc -l < "$tmp.c") - $(wc -l < "$tmp.real") ))
-          echo "type-check: $exempt nullary-None() false positive(s) exempted (verified against the source line)"
-          if [ -s "$tmp.real" ]; then
+          if ! CYRIUS_TYPE_CHECK=1 cyrius build src/main.cyr build/nein-tc > "$tmp" 2>&1; then
+            cat "$tmp"
+            exit 1
+          fi
+          sed 's/ warning:/\nwarning:/g' "$tmp" | grep -a "^warning:" | grep -av "^warning:lib/" > "$tmp.nein" || true
+          if [ -s "$tmp.nein" ]; then
             echo "type-check: nein-side warnings present"
-            cat "$tmp.real"
-            rm -f "$tmp" "$tmp.n" "$tmp.c" "$tmp.real"
+            cat "$tmp.nein"
             exit 1
           fi
           echo "type-check: no nein-side warnings"
-          rm -f "$tmp" "$tmp.n" "$tmp.c" "$tmp.real"
+          rm -f "$tmp" "$tmp.nein"
 
       - name: Verify ELF
         run: xxd -l 4 build/nein | grep -q "7f45 4c46"
@@ -253,7 +207,8 @@ jobs:
       - name: Fuzz
         # `cyrius fuzz` auto-discovers fuzz/*.fcyr harnesses, builds each,
         # and exits 0 only if every harness exits 0. Each harness is a
-        # per-target driver: validate, config_parse, rule, nat, firewall.
+        # per-target driver: validate, config_parse, rule, nat, firewall,
+        # diff_parse_live, sign_v2_parse.
         # Crash attribution is by harness name; CI surfaces failures via
         # the "X passed, Y failed" summary line.
         run: cyrius fuzz
@@ -269,9 +224,9 @@ jobs:
         # still run, and the suite exits 0.
         #
         # CI runs unconditionally on each push. To exercise the live-apply
-        # path against a real nft (which requires CAP_NET_ADMIN), set
-        # `NEIN_INTEGRATION=1` and wrap with `sudo unshare -n` to isolate
-        # in a fresh netns. The CI image doesn't have nft preinstalled in
+        # path against a real nft (which requires CAP_NET_ADMIN), run the
+        # test under `sudo unshare -n` to isolate it in a fresh netns.
+        # The CI image doesn't have nft preinstalled in
         # default ubuntu-latest; the apply assertions then fall through
         # the permission-denied class as documented.
         run: |
@@ -288,11 +243,9 @@ jobs:
           [ $fail -eq 0 ] || { echo "integration: test failures"; exit 1; }
 
       - name: Doc-coverage gate
-        # `cyrius doc --check` does the analysis but exits 0 regardless — it
-        # reports "N documented, M undocumented" and never sets a failing
-        # status (verified at 6.5.33 against a file with 3/3 undocumented).
-        # It also only examines the single file it is handed. This script sums
-        # it across src/main.cyr + src/lib/*.cyr and supplies the exit code.
+        # `cyrius doc --check` exits with the number of undocumented fns, so it
+        # passes only at 100% and cannot hold a percentage. This script sums it
+        # across src/main.cyr + src/lib/*.cyr and gates at a floor.
         #
         # The floor is a RATCHET at the currently-measured figure, not a
         # target: it stops the number sliding backwards. Raise it when
@@ -303,13 +256,14 @@ jobs:
         # What fraction of the public API surface is called by the test suite.
         # This is the gate CLAUDE.md's "80%+ coverage target" was reaching for.
         #
-        # NOT `cyrius coverage --min`: that measures *reference* coverage (a
-        # dead-code metric, as its own output says), and on this tree its
-        # default mode walks only src/main.cyr and reports 1/1 = 100% — so
-        # `cyrius coverage --min 80` would pass vacuously while measuring
-        # nothing, making the CLAUDE.md claim look enforced when it is not.
-        # See the header of scripts/test-coverage.sh. Wired at 1.6.9.
+        # Wired at 1.6.9; see the header of scripts/test-coverage.sh.
         run: scripts/test-coverage.sh
+
+      - name: Documentation examples
+        # Builds and runs every `# >>>` example in src/ and compares its exit
+        # status with the example's `# === N`. The script counts the examples
+        # itself: `cyrius doctest` drops one without a `# ===` line in silence.
+        run: scripts/doctest.sh
 
       - name: Supply-chain policy gate
         # Successor to the Rust tree's deny.toml (cargo-deny), retired with
@@ -338,7 +292,9 @@ jobs:
       - name: Bench-regression gate
         # Compares the current bench run against the most recent committed
         # baseline in docs/benchmarks/history.csv. Fails on per-bench
-        # slowdown beyond threshold (50%/80% with abs floors). Skip via
+        # slowdown beyond threshold (90% ns / 80% us, normalized by the run's
+        # machine factor, with abs floors). Judges the best of three runs, and
+        # over a limit measures again, up to nine, before it fails. Skip via
         # [bench-regression-ack] in the HEAD commit message for intentional
         # perf trade-offs.
         run: scripts/bench-regression.sh

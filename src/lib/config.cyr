@@ -32,6 +32,11 @@ fn cfg_parse_chain_type(s: cstring): i64 {
 }
 
 # --- Hook ---
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var known = cfg_parse_hook("ingress") == HOOK_INGRESS;
+# >>> syscall(SYS_EXIT, known && cfg_parse_hook("egress") == 0 - 1);
+# === 1
 fn cfg_parse_hook(s: cstring): i64 {
     if (s == 0) { return _cfg_unknown(); }   # NULL (1.8.2, audit B-10: was strlen(0))
     if (streq(s, "prerouting") == 1) { return HOOK_PREROUTING; }

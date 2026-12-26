@@ -1,0 +1,26 @@
+# What a documentation example in src/lib/ includes to run: nein's modules, in
+# the order src/main.cyr includes them, without its main(). The signing and MCP
+# modules are left out: they need sigil and bote, so an example that signs
+# includes those itself.
+#
+# scripts/doctest.sh runs the examples (`# >>>` lines closed by `# === N`).
+
+include "src/lib/error.cyr"
+include "src/lib/validate.cyr"
+include "src/lib/rule.cyr"
+include "src/lib/set.cyr"
+include "src/lib/nat.cyr"
+include "src/lib/chain.cyr"
+include "src/lib/table.cyr"
+include "src/lib/firewall.cyr"
+include "src/lib/builder.cyr"
+include "src/lib/policy.cyr"
+include "src/lib/geoip.cyr"
+include "src/lib/mesh.cyr"
+include "src/lib/bridge.cyr"
+include "src/lib/engine.cyr"
+include "src/lib/config.cyr"
+include "src/lib/netns.cyr"
+include "src/lib/apply.cyr"
+include "src/lib/inspect.cyr"
+include "src/lib/diff.cyr"

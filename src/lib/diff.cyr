@@ -822,6 +822,23 @@ fn _diff_compute(target_fw: i64, live_raw: Str, status_out: i64): i64 {
 # Compute the diff: Vec<cstring> of nft commands, empty when in sync — or
 # when the live listing could not be trusted, or no target chain could be
 # converged. Use nein_diff (which reports those as Err) to act on it.
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var fw = firewall_new();
+# >>> var t = table_new("filter", FAMILY_INET);
+# >>> var c = chain_base("input", CHAIN_FILTER, HOOK_INPUT, 0, POLICY_DROP);
+# >>> chain_add_rule(c, allow_tcp(22));
+# >>> table_add_chain(t, c);
+# >>> firewall_add_table(fw, t);
+# >>> # What `nft -a list ruleset` prints for it:
+# >>> var live = str_from("table inet filter { # handle 1\n\tchain input { # handle 2\n" +
+# >>>   "\t\ttype filter hook input priority filter; policy drop;\n" +
+# >>>   "\t\ttcp dport 22 accept # handle 3\n\t}\n}\n");
+# >>> var in_sync = vec_len(diff_compute(fw, live));
+# >>> chain_add_rule(c, allow_tcp(443));
+# >>> var ops = diff_compute(fw, live);                # rebuild: 1 delete, 2 adds
+# >>> syscall(SYS_EXIT, in_sync == 0 && vec_len(ops) == 3);
+# === 1
 fn diff_compute(target_fw: i64, live_raw: Str): i64 {
     var st[8];
     return _diff_compute(target_fw, live_raw, &st);

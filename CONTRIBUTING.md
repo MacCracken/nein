@@ -16,12 +16,13 @@ Last refresh: **2026-08-21** (v1.6.10).
 ## Prerequisites
 
 - The Cyrius toolchain at the version pinned in `cyrius.cyml`
-  (`[package].cyrius`, **6.7.18** as of 1.9.3). Install it the way CI does,
+  (`[package].cyrius`, **6.7.24** as of 1.9.4). Install it the way CI does,
   with the upstream installer keyed on the pin:
   ```sh
   CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
-  curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-    CYRIUS_VERSION="$CYRIUS_VERSION" sh
+  installer="$(mktemp)"
+  curl -sSf -o "$installer" https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh &&
+    CYRIUS_VERSION="$CYRIUS_VERSION" sh "$installer"
   ```
   (Through 1.8.1 this section described unpacking a release tarball into
   `~/.cyrius/versions/<v>/` by hand; cyrius 6.7.7 refuses a tarball in that
@@ -74,6 +75,7 @@ cyrius fuzz
 ./scripts/supply-chain.sh          # dep sources / pins / licences (1.6.8)
 ./scripts/doc-coverage.sh          # doc-comment floor (1.6.9)
 ./scripts/test-coverage.sh         # API test-coverage floor (1.6.9)
+./scripts/doctest.sh               # the `# >>>` examples in src/ (1.9.4)
 
 # Dist bundles must be regenerated and committed when src/lib/ or [lib] moves
 cyrius distlib && cyrius distlib mcp
@@ -92,7 +94,8 @@ old — bump both in the same PR if shipping a release.
    placed in dependency order (see the existing layout — `error` →
    `validate` → core types → feature modules → integrators).
 3. Add tests in `tests/nein.tcyr` under a new `=== <module> ===`
-   block. Each public fn needs at least one assertion.
+   block. Each public fn needs at least one assertion. Add the module to
+   `tests/doctest_prelude.cyr` too, so an example in it can run.
 4. Add benchmarks in `tests/nein.bcyr` for any hot-path fn.
 5. Run `./scripts/api-surface.sh update` and commit the regenerated
    `docs/api-surface.snapshot` in the same PR.
@@ -136,17 +139,18 @@ old — bump both in the same PR if shipping a release.
 If your change touches a hot path (rule rendering, validation,
 firewall_render), capture before/after numbers and include them in the
 PR description. The CI `bench-regression` gate fires automatically on
-> 50% (ns-bracket) or > 80% (µs-bracket) slowdown vs the most recent
-committed baseline in `docs/benchmarks/history.csv`. To deliberately
-ack a regression (correctness fix that costs perf), include
+> 90% (ns-bracket) or > 80% (µs-bracket) slowdown vs the most recent
+committed baseline in `docs/benchmarks/history.csv`, judged on the best of
+three to nine runs with the median shift of the whole suite taken out. To
+deliberately ack a regression (correctness fix that costs perf), include
 `[bench-regression-ack]` in the HEAD commit message.
 
 Baselines are recorded with `./scripts/bench-track.sh`, which runs
-`cyrius bench` and appends a row set to `docs/benchmarks/history.csv`.
-Record deliberately — a new baseline moves the floor the gate compares
-against, so it belongs on a release commit, not mid-cycle. Use
-`--dry-run` to see the numbers without writing, and `--compare` to diff
-the last two baselines.
+`cyrius bench` nine times and appends the best run of each benchmark to
+`docs/benchmarks/history.csv`. Record deliberately — a new baseline moves
+the floor the gate compares against, so it belongs on a release commit, not
+mid-cycle. Use `--dry-run` to see the numbers without writing, and
+`--compare` to diff the last two baselines.
 
 ## Cutting a Release
 

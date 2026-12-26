@@ -72,6 +72,11 @@ fn nein_err(code: i64): i64 {
 # Extract the error code from an Err result. Takes BOTH halves of the
 # value form: the tag says whether this is an Err, the payload carries
 # the code. Ok yields 0.
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var t, v = validate_addr("dead1.cafe");   # a host name, not an address
+# >>> syscall(SYS_EXIT, nein_err_code(t, v));   # NEIN_ERR_INVALID_RULE
+# === 2
 fn nein_err_code(t: i64, v: i64): i64 {
     if (is_err_result(t) == 0) { return 0; }
     return v;

@@ -3,14 +3,11 @@ set -euo pipefail
 
 # Doc-coverage gate: what fraction of nein's public fns carry a doc comment.
 #
-# Wraps `cyrius doc --check`, which does the analysis but CANNOT gate: it
-# reports "N documented, M undocumented" and then exits 0 regardless — verified
-# at 6.5.33 against a file with 3/3 undocumented fns. So the toolchain supplies
-# the numbers and this script supplies the exit code.
-#
-# It also only ever examines the ONE file it is handed, so it has to be run per
-# module and summed; pointing it at src/main.cyr alone reports "1 total" and
-# tells you nothing about the other 390 public fns.
+# Wraps `cyrius doc --check <file>`, which counts the documented and the
+# undocumented fns of a file and exits with the number undocumented (clamped to
+# 255). That exit code passes only at 100%, so it cannot hold a percentage:
+# this script sums the counts over src/main.cyr + src/lib/*.cyr and gates at a
+# floor. `cyrius doc --check src/lib/<mod>.cyr` names each undocumented fn.
 #
 # THRESHOLD IS A RATCHET, NOT A TARGET. The floor below is the measured figure
 # at the time it was last raised. It exists to stop the number sliding
@@ -20,14 +17,8 @@ set -euo pipefail
 # Why the number is what it is: nein's public surface is accessor-heavy —
 # `fn table_name(t: i64): i64 { return load64(t); }` and ~200 siblings. The
 # modules carrying real logic are already at or near 100% (config 17/17,
-# validate 8/8, error 3/3); the deficit is almost entirely one-line accessors
+# validate 9/10, error 3/3); the deficit is almost entirely one-line accessors
 # grouped under a section comment rather than commented individually.
-#
-# No --list: `cyrius doc --check` emits per-fn "undocumented: NAME" lines for
-# some inputs (src/main.cyr, a standalone file) but not for the src/lib/
-# modules, where it prints the summary line only. Rather than ship a flag that
-# silently returns nothing for 20 of 22 modules, this reports counts. To see
-# names for one module: `cyrius doc --check src/lib/<mod>.cyr`.
 #
 # Usage:
 #   scripts/doc-coverage.sh              # gate at the recorded floor
@@ -37,7 +28,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 # Measured floor. 1.6.9: 68/391 = 17%. 1.9.0: 79/410 = 19%. 1.9.1: 80/411 = 19%.
-MIN_PCT=19
+# 1.9.4: 83/411 = 20%, with the runnable examples.
+MIN_PCT=20
 
 while [ $# -gt 0 ]; do
     case "$1" in

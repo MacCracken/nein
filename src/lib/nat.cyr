@@ -371,6 +371,14 @@ fn _nat_hook_ok(n: i64, ctype: i64, hook: i64): i64 {
 
 # --- Convenience ---
 
+# Forward TCP `host_port` of this host to `container_port` at `container_addr`.
+# Add it to a nat chain at prerouting.
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var line = str_cstr(nat_render(port_forward(8080, "172.17.0.2", 80)));
+# >>> var want = "fib daddr type local tcp dport 8080 dnat ip to 172.17.0.2:80 comment \"container port fwd\"";
+# >>> syscall(SYS_EXIT, streq(line, want) == 1);
+# === 1
 fn port_forward(host_port: i64, container_addr: cstring, container_port: i64): i64 {
     return nat_dnat(PROTO_TCP, host_port, container_addr, container_port, "container port fwd");
 }

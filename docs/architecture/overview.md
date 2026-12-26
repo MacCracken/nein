@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Last refresh: **2026-11-07** (v1.9.3 — `firewall_validate`'s family and hook checks. Previously v1.9.2 — the diff's comparison, `_addr_canon`'s buffers. Previously v1.9.1 — public-fn count; `validate_nft_name`; `pe_validate`'s address buffer. Previously v1.9.0 — public-fn count; `sign` and `mcp` descriptions. Previously v1.8.2 — the apply path's memfds and deadline; buffer list).
+Last refresh: **2026-12-24** (v1.9.4 — the toolchain. Previously v1.9.3 — `firewall_validate`'s family and hook checks. Previously v1.9.2 — the diff's comparison, `_addr_canon`'s buffers. Previously v1.9.1 — public-fn count; `validate_nft_name`; `pe_validate`'s address buffer. Previously v1.9.0 — public-fn count; `sign` and `mcp` descriptions. Previously v1.8.2 — the apply path's memfds and deadline; buffer list).
 
 ## Design Philosophy
 
@@ -15,7 +15,7 @@ Key principles:
 - **Type safety over string templating.** Enum variants (per ADR-0008)
   for match types, verdicts, protocols, families, and hooks prevent
   invalid combinations at construction. The Cyrius type-check arc
-  (default-on since v5.10.26; current toolchain 6.5.33) adds a second layer at the
+  (default-on since v5.10.26; current toolchain 6.7.24) adds a second layer at the
   `(s: cstring): i64` interface boundary on validators and
   constructors — a wrong-type arg fails the build, not the rule.
 - **Validate before apply.** All caller-supplied strings flow through
@@ -24,8 +24,8 @@ Key principles:
   validate each parameter before interpolation.
 - **Bundle-selected modules** (ADR-0003, superseded). Consumers pull in
   only what they need — but not via feature flags: ADR-0003 described Cargo
-  features that have not existed since the port, and `grep -rn '#ifdef' src/`
-  returns zero hits. All 21 modules are included unconditionally, and a
+  features that have not existed since the port. The only `#ifdef`s in `src/`
+  are apply.cyr's three for agnos, which has no nft. All 21 modules are included unconditionally, and a
   consumer instead picks a **bundle**: `dist/nein.cyr` (the 19-module core,
   bote/sigil-free) or `dist/nein-mcp.cyr` (core + `sign` + `mcp`).
 - **Render, don't execute** (per ADR-0001). Most of the library is pure
@@ -218,7 +218,7 @@ The ones with on-going relevance:
 |-----|----------|--------|
 | 0001 | Render rules as strings, execute via `nft` stdin | apply |
 | 0002 | Validate all inputs before rendering | validate, firewall |
-| 0003 | Feature-gate optional modules | (all) |
+| 0003 | Feature-gate optional modules (superseded: two bundles) | (all) |
 | 0004 | `Raw` match variant as injection-conscious escape hatch | rule |
 | 0005 | Unify filter and NAT rules via ChainRule | chain |
 | 0006 | Named sets and maps rendered inside table blocks | set, table |

@@ -6,8 +6,10 @@
 
 Everything below describes the Rust implementation: Cargo feature flags, a
 `tokio` dependency gated behind `apply`, and a `full` feature. None of it
-exists any more. The Rust tree was deleted at v1.6.8; `grep -rn "#ifdef"`
-across the Cyrius tree returns zero hits.
+exists any more. The Rust tree was deleted at v1.6.8, and no `#ifdef` in the
+Cyrius tree selects a module. The only three are in `src/lib/apply.cyr`, all for
+agnos: two make the apply layer refuse there, because agnos has no nft, and one
+makes `_nein_waitpid` poll, because `waitpid` does not block there.
 
 **What actually replaced it.** The decision itself — consumers should compile
 only what they use — survived; the mechanism did not. nein now ships two

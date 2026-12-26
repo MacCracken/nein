@@ -1,6 +1,6 @@
 # Threat Model
 
-Last refresh: **2026-11-07** (v1.9.3 — T-1: validated must also mean loadable in its table's family and under its base chain. Previously v1.9.2 — T-2: the live diff compares in nft's spelling, and why a wrong prediction can only cost a rebuild. Previously v1.9.1 — T-1: names rendered bare must be names nft reads (`validate_nft_name`), IPv6 addresses ones nft parses, and the residual of a probed keyword list; T-5: `pe_validate` parses each address once. Previously v1.9.0 — T-9 gains the replay-bound v2 envelope and its residual risk; T-10 rewritten for the 1.9.0 gate contract: tool classes, offline-only default, one permit value, install-once. Previously v1.8.2 — T-4 rewritten for the memfd apply path after the 2026-11-03 P(-1) audit; T-3's override is copied, not borrowed. Previously 2026-08-21, v1.6.10 — T-4 rewritten and T-7 corrected after that audit. Earlier passes added T-9 signed-ruleset trust (v1.6.1), T-10 MCP
+Last refresh: **2026-12-24** (v1.9.4 — T-8: the pins, and CI downloads the installer before it runs it. Previously v1.9.3 — T-1: validated must also mean loadable in its table's family and under its base chain. Previously v1.9.2 — T-2: the live diff compares in nft's spelling, and why a wrong prediction can only cost a rebuild. Previously v1.9.1 — T-1: names rendered bare must be names nft reads (`validate_nft_name`), IPv6 addresses ones nft parses, and the residual of a probed keyword list; T-5: `pe_validate` parses each address once. Previously v1.9.0 — T-9 gains the replay-bound v2 envelope and its residual risk; T-10 rewritten for the 1.9.0 gate contract: tool classes, offline-only default, one permit value, install-once. Previously v1.8.2 — T-4 rewritten for the memfd apply path after the 2026-11-03 P(-1) audit; T-3's override is copied, not borrowed. Previously 2026-08-21, v1.6.10 — T-4 rewritten and T-7 corrected after that audit. Earlier passes added T-9 signed-ruleset trust (v1.6.1), T-10 MCP
 destructive-tool access control (v1.6.0) and T-11 MCP argument injection and
 output escaping; the v1.4.0 refresh hardened T-3 to a single pinned absolute
 path.)
@@ -327,13 +327,14 @@ out by design and would not fail the build. Only collisions involving a
 git-dependency release could inject malicious code into the nein binary.
 
 **Mitigation.**
-- Cyrius version is pinned in `cyrius.cyml` (`cyrius = "6.7.18"` as of 1.8.2), and CI
+- Cyrius version is pinned in `cyrius.cyml` (`cyrius = "6.7.24"` as of 1.9.4), and CI
   passes that pin to the installer — the toolchain *payload* is
   version-pinned, never `latest`.
 
-  **But the installer script itself is not pinned** (noted v1.6.10): CI runs
-  `curl … /MacCracken/cyrius/main/scripts/install.sh | sh`, fetching from the
-  **`main` branch** and piping it to a shell. Whoever can push to that branch
+  **But the installer script itself is not pinned** (noted v1.6.10): CI fetches
+  `…/MacCracken/cyrius/main/scripts/install.sh` from the **`main` branch** and
+  runs it (downloaded to a file first since 1.9.4, so that a failed download
+  fails the step; that changes nothing about who controls the script). Whoever can push to that branch
   can run arbitrary code in every AGNOS repo's CI. This is a first-party
   repository under the same ownership, which is why it is accepted rather
   than blocking — but the earlier claim of "no floating tags" was not true of
@@ -341,8 +342,8 @@ git-dependency release could inject malicious code into the nein binary.
   tag or vendoring it would close the gap.
 - `cyrius.lock` records sha256 of each resolved dep. CI's
   `cyrius deps --verify` step fails on hash mismatch.
-- nein's `[deps.*]` set is pinned to explicit tags: libro 2.8.8,
-  majra 2.6.7, bote 3.3.2, sigil 3.12.9, patra 1.13.9 (sigil + patra
+- nein's `[deps.*]` set is pinned to explicit tags: libro 2.15.0,
+  majra 2.13.1, bote 3.9.0, sigil 3.14.10, patra 1.17.3 as of 1.9.4 (sigil + patra
   carry their own explicit `[deps.*]` pins). sakshi left the git set at
   1.6.5 — libro 2.8.8 stopped pulling it transitively, so it resolves
   from the declared stdlib subset of the pinned snapshot. Deps do

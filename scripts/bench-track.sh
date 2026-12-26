@@ -10,6 +10,10 @@ set -euo pipefail
 # rust-old/ at 1.6.5 and was deleted with it at 1.6.8 — the criterion archive
 # lives in git history only.
 #
+# The suite runs BENCH_RUNS times (default 9) and the best run of each benchmark
+# is recorded, as scripts/bench-regression.sh judges it (1.9.4; one run before).
+# Nine is as many runs as that gate takes before it calls a benchmark slower.
+#
 # Baselines ride in on release commits. Recording one mid-cycle moves the
 # floor bench-regression.sh compares against, so record deliberately.
 #
@@ -63,14 +67,18 @@ VERSION=$(tr -d '[:space:]' < VERSION)
 COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
-echo "running benchmarks for $VERSION ($COMMIT)..."
-BENCH_OUT=$(CYRIUS_NO_WARN_SHADOW_LIB=1 cyrius bench "$BENCH_SRC" 2>&1)
-
-if ! echo "$BENCH_OUT" | grep -q "passed, 0 failed"; then
-    echo "FAIL: benchmark run did not pass — not recording" >&2
-    echo "$BENCH_OUT" | tail -20 >&2
-    exit 1
-fi
+RUNS="${BENCH_RUNS:-9}"
+echo "running benchmarks for $VERSION ($COMMIT), $RUNS runs..."
+BENCH_OUT=""
+for ((run = 0; run < RUNS; run++)); do
+    ONE=$(CYRIUS_NO_WARN_SHADOW_LIB=1 cyrius bench "$BENCH_SRC" 2>&1) || true
+    if ! grep -q "passed, 0 failed" <<< "$ONE"; then
+        echo "FAIL: benchmark run did not pass — not recording" >&2
+        echo "$ONE" | tail -20 >&2
+        exit 1
+    fi
+    BENCH_OUT+="$ONE"$'\n'
+done
 
 # `cyrius bench` prints e.g. "  validate_family: 53ns avg (min=... max=...)"
 # with ns/us/ms units and optional decimals. Normalize every value to whole
@@ -89,8 +97,11 @@ ROWS=$(echo "$BENCH_OUT" | awk -v ts="$TIMESTAMP" -v ver="$VERSION" -v commit="$
         if (rest ~ /^[0-9.]+ms/) unit = "ms"
         if (unit == "us") val *= 1000
         if (unit == "ms") val *= 1000000
-        printf "%s,%s,%s,%s,%d\n", ts, ver, commit, name, (val + 0.5)
-    }')
+        val = int(val + 0.5)
+        if (!(name in best)) { order[++n] = name; best[name] = val }
+        else if (val < best[name]) best[name] = val
+    }
+    END { for (i = 1; i <= n; i++) printf "%s,%s,%s,%s,%d\n", ts, ver, commit, order[i], best[order[i]] }')
 
 COUNT=$(echo "$ROWS" | grep -c . || true)
 if [ "$COUNT" -eq 0 ]; then
@@ -99,7 +110,7 @@ if [ "$COUNT" -eq 0 ]; then
     exit 1
 fi
 
-echo "$BENCH_OUT" | grep -E "^[[:space:]]+[A-Za-z_/0-9]+:.*avg"
+echo "$ROWS" | awk -F, '{ printf "  %-32s %12d ns\n", $4, $5 }'
 
 if [[ "$MODE" == "--dry-run" ]]; then
     echo ""

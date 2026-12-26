@@ -549,97 +549,127 @@ fn bench_diff_compute_100_nft() { diff_compute(_bench_diff_nft_fw, _bench_diff_n
 fn bench_addr_canon_ipv6() { _addr_canon("2001:db8:0:0:1:0:0:1/128"); return 0; }
 fn bench_diff_strip_state() { _diff_strip_state("ip daddr 127.0.0.1 counter packets 6 bytes 504 accept comment \"web\""); return 0; }
 
+# ---- the suite ----
+#
+# It runs in passes: each benchmark does a twentieth of its iterations, then the
+# next one does, and so on round (1.9.4). Timed in one go, a short benchmark sees
+# one moment of the machine: its few milliseconds can fall wholly into a stretch
+# where another program has the core's second hardware thread. It then reads half
+# as fast, and the rest of the suite does not. scripts/bench-regression.sh takes
+# out what slows every benchmark alike, and can only do so if each one is timed
+# all through the run.
+var _BENCH_PASSES = 20;
+var _bench_rows = 0;
+var _bench_at = 0;
+
+# One pass's share of `n` iterations of `fp`. The first pass makes the row.
+fn _bench(name: cstring, fp: i64, n: i64): i64 {
+    if (_bench_at == vec_len(_bench_rows)) { vec_push(_bench_rows, bench_new(name)); }
+    bench_run(vec_get(_bench_rows, _bench_at), fp, n / _BENCH_PASSES);
+    _bench_at = _bench_at + 1;
+    return 0;
+}
+
+fn _bench_pass(): i64 {
+    _bench_at = 0;
+
+    _bench("validate_identifier/short", &bench_validate_identifier_short, 100000);
+    _bench("validate_identifier/long", &bench_validate_identifier_long, 100000);
+    _bench("validate_addr/ipv4", &bench_validate_addr_ipv4, 100000);
+    _bench("validate_addr/cidr", &bench_validate_addr_cidr, 100000);
+    _bench("validate_addr/ipv6", &bench_validate_addr_ipv6, 100000);
+    _bench("validate_iface", &bench_validate_iface, 100000);
+    _bench("validate_comment", &bench_validate_comment, 100000);
+    _bench("validate_ct_state", &bench_validate_ct_state, 100000);
+    _bench("validate_family", &bench_validate_family, 100000);
+    _bench("validate_nft_name/miss", &bench_validate_nft_name_miss, 100000);
+    _bench("validate_nft_name/keyword", &bench_validate_nft_name_keyword, 100000);
+
+    _bench("rule_render/simple", &bench_rule_render_simple, 100000);
+    _bench("rule_render/service", &bench_rule_render_service, 100000);
+    _bench("rule_render/complex", &bench_rule_render_complex, 100000);
+
+    _bench("rule_validate/simple", &bench_rule_validate_simple, 100000);
+    _bench("rule_validate/complex", &bench_rule_validate_complex, 100000);
+
+    _bench("nein_err", &bench_nein_err, 1000000);
+    _bench("nein_ok", &bench_nein_ok, 1000000);
+
+    _bench("table_render/full", &bench_table_render, 10000);
+    _bench("chain_render/base", &bench_chain_render, 100000);
+    _bench("set_render", &bench_set_render, 100000);
+
+    _bench("nat_dnat_render", &bench_nat_dnat_render, 100000);
+    _bench("nat_masquerade_render", &bench_nat_masquerade_render, 100000);
+    _bench("nat_validate", &bench_nat_validate, 100000);
+
+    _bench("basic_host_firewall", &bench_basic_host_firewall, 10000);
+    _bench("container_bridge", &bench_container_bridge, 10000);
+    _bench("firewall_validate", &bench_firewall_validate, 10000);
+
+    _bench("policy_to_rules", &bench_policy_to_rules, 100000);
+    _bench("geoip_render", &bench_geoip_render, 10000);
+    _bench("mesh_render", &bench_mesh_render, 10000);
+    _bench("bridge_render", &bench_bridge_render, 10000);
+    _bench("engine_10_agents_render", &bench_engine_10_agents_render, 1000);
+    _bench("netns_render", &bench_netns_render, 10000);
+
+    # --- deep protocol + single-object renders (1.6.7) ---
+    _bench("deep_protocol_render", &bench_deep_protocol_render, 100000);
+    _bench("deep_protocol_validate", &bench_deep_protocol_validate, 100000);
+    _bench("flowtable_render", &bench_flowtable_render, 100000);
+    _bench("ct_timeout_render", &bench_ct_timeout_render, 100000);
+    _bench("quota_rule_render", &bench_quota_rule_render, 100000);
+    _bench("nat_range_render", &bench_nat_range_render, 100000);
+
+    # --- scale (1.6.7) — these are the ones that catch algorithmic drift ---
+    _bench("table_20_defines_render", &bench_table_20_defines_render, 10000);
+    _bench("set_1000_elements_render", &bench_set_1000_elements_render, 1000);
+    _bench("firewall_1000_rules_render", &bench_firewall_1000_rules_render, 200);
+    _bench("firewall_1000_rules_validate", &bench_firewall_1000_rules_validate, 200);
+    _bench("engine_100_agents_render", &bench_engine_100_agents_render, 200);
+    _bench("engine_100_agents_validate", &bench_engine_100_agents_validate, 200);
+    _bench("bridge_large_render", &bench_bridge_large_render, 1000);
+
+    # --- conversion benches (1.6.8) — build step, timed apart from render ---
+    _bench("bridge_large_to_firewall", &bench_bridge_large_to_firewall, 1000);
+    _bench("engine_100_agents_to_firewall", &bench_engine_100_agents_to_firewall, 200);
+    _bench("pe_validate_100_agents", &bench_pe_validate_100_agents, 200);
+    _bench("geoip_10_countries_to_firewall", &bench_geoip_10_countries_to_firewall, 10000);
+    _bench("mesh_to_firewall", &bench_mesh_to_firewall, 10000);
+
+    # --- signed rulesets + MCP gate (1.9.0) ---
+    _bench("sign_v1", &bench_sign_v1, 500);
+    _bench("verify_v1", &bench_verify_v1, 500);
+    _bench("sign_v2", &bench_sign_v2, 500);
+    _bench("verify_v2", &bench_verify_v2, 500);
+    _bench("verify_v2_1000_rules", &bench_verify_v2_1000_rules, 200);
+    _bench("parse_v2", &bench_parse_v2, 10000);
+    _bench("mcp_gate_check", &bench_mcp_gate_check, 100000);
+    _bench("mcp_dispatch_validate", &bench_mcp_dispatch_validate, 100000);
+    _bench("bridge_large_validate", &bench_bridge_large_validate, 1000);
+    _bench("diff_compute/100_plain", &bench_diff_compute_100_plain, 200);
+    _bench("diff_compute/100_nft", &bench_diff_compute_100_nft, 200);
+    _bench("addr_canon/ipv6", &bench_addr_canon_ipv6, 100000);
+    _bench("diff_strip_state", &bench_diff_strip_state, 100000);
+    return 0;
+}
+
 fn main() {
     alloc_init();
     _bench_setup_scale();
     _bench_setup_sign();
     _bench_setup_diff();
-    var all = vec_new();
-    var b = 0;
 
-    b = bench_new("validate_identifier/short"); bench_run(b, &bench_validate_identifier_short, 100000); vec_push(all, b);
-    b = bench_new("validate_identifier/long"); bench_run(b, &bench_validate_identifier_long, 100000); vec_push(all, b);
-    b = bench_new("validate_addr/ipv4"); bench_run(b, &bench_validate_addr_ipv4, 100000); vec_push(all, b);
-    b = bench_new("validate_addr/cidr"); bench_run(b, &bench_validate_addr_cidr, 100000); vec_push(all, b);
-    b = bench_new("validate_addr/ipv6"); bench_run(b, &bench_validate_addr_ipv6, 100000); vec_push(all, b);
-    b = bench_new("validate_iface"); bench_run(b, &bench_validate_iface, 100000); vec_push(all, b);
-    b = bench_new("validate_comment"); bench_run(b, &bench_validate_comment, 100000); vec_push(all, b);
-    b = bench_new("validate_ct_state"); bench_run(b, &bench_validate_ct_state, 100000); vec_push(all, b);
-    b = bench_new("validate_family"); bench_run(b, &bench_validate_family, 100000); vec_push(all, b);
-    b = bench_new("validate_nft_name/miss"); bench_run(b, &bench_validate_nft_name_miss, 100000); vec_push(all, b);
-    b = bench_new("validate_nft_name/keyword"); bench_run(b, &bench_validate_nft_name_keyword, 100000); vec_push(all, b);
-
-    b = bench_new("rule_render/simple"); bench_run(b, &bench_rule_render_simple, 100000); vec_push(all, b);
-    b = bench_new("rule_render/service"); bench_run(b, &bench_rule_render_service, 100000); vec_push(all, b);
-    b = bench_new("rule_render/complex"); bench_run(b, &bench_rule_render_complex, 100000); vec_push(all, b);
-
-    b = bench_new("rule_validate/simple"); bench_run(b, &bench_rule_validate_simple, 100000); vec_push(all, b);
-    b = bench_new("rule_validate/complex"); bench_run(b, &bench_rule_validate_complex, 100000); vec_push(all, b);
-
-    b = bench_new("nein_err"); bench_run(b, &bench_nein_err, 1000000); vec_push(all, b);
-    b = bench_new("nein_ok"); bench_run(b, &bench_nein_ok, 1000000); vec_push(all, b);
-
-    b = bench_new("table_render/full"); bench_run(b, &bench_table_render, 10000); vec_push(all, b);
-    b = bench_new("chain_render/base"); bench_run(b, &bench_chain_render, 100000); vec_push(all, b);
-    b = bench_new("set_render"); bench_run(b, &bench_set_render, 100000); vec_push(all, b);
-
-    b = bench_new("nat_dnat_render"); bench_run(b, &bench_nat_dnat_render, 100000); vec_push(all, b);
-    b = bench_new("nat_masquerade_render"); bench_run(b, &bench_nat_masquerade_render, 100000); vec_push(all, b);
-    b = bench_new("nat_validate"); bench_run(b, &bench_nat_validate, 100000); vec_push(all, b);
-
-    b = bench_new("basic_host_firewall"); bench_run(b, &bench_basic_host_firewall, 10000); vec_push(all, b);
-    b = bench_new("container_bridge"); bench_run(b, &bench_container_bridge, 10000); vec_push(all, b);
-    b = bench_new("firewall_validate"); bench_run(b, &bench_firewall_validate, 10000); vec_push(all, b);
-
-    b = bench_new("policy_to_rules"); bench_run(b, &bench_policy_to_rules, 100000); vec_push(all, b);
-    b = bench_new("geoip_render"); bench_run(b, &bench_geoip_render, 10000); vec_push(all, b);
-    b = bench_new("mesh_render"); bench_run(b, &bench_mesh_render, 10000); vec_push(all, b);
-    b = bench_new("bridge_render"); bench_run(b, &bench_bridge_render, 10000); vec_push(all, b);
-    b = bench_new("engine_10_agents_render"); bench_run(b, &bench_engine_10_agents_render, 1000); vec_push(all, b);
-    b = bench_new("netns_render"); bench_run(b, &bench_netns_render, 10000); vec_push(all, b);
-
-    # --- deep protocol + single-object renders (1.6.7) ---
-    b = bench_new("deep_protocol_render"); bench_run(b, &bench_deep_protocol_render, 100000); vec_push(all, b);
-    b = bench_new("deep_protocol_validate"); bench_run(b, &bench_deep_protocol_validate, 100000); vec_push(all, b);
-    b = bench_new("flowtable_render"); bench_run(b, &bench_flowtable_render, 100000); vec_push(all, b);
-    b = bench_new("ct_timeout_render"); bench_run(b, &bench_ct_timeout_render, 100000); vec_push(all, b);
-    b = bench_new("quota_rule_render"); bench_run(b, &bench_quota_rule_render, 100000); vec_push(all, b);
-    b = bench_new("nat_range_render"); bench_run(b, &bench_nat_range_render, 100000); vec_push(all, b);
-
-    # --- scale (1.6.7) — these are the ones that catch algorithmic drift ---
-    b = bench_new("table_20_defines_render"); bench_run(b, &bench_table_20_defines_render, 10000); vec_push(all, b);
-    b = bench_new("set_1000_elements_render"); bench_run(b, &bench_set_1000_elements_render, 1000); vec_push(all, b);
-    b = bench_new("firewall_1000_rules_render"); bench_run(b, &bench_firewall_1000_rules_render, 200); vec_push(all, b);
-    b = bench_new("firewall_1000_rules_validate"); bench_run(b, &bench_firewall_1000_rules_validate, 200); vec_push(all, b);
-    b = bench_new("engine_100_agents_render"); bench_run(b, &bench_engine_100_agents_render, 200); vec_push(all, b);
-    b = bench_new("engine_100_agents_validate"); bench_run(b, &bench_engine_100_agents_validate, 200); vec_push(all, b);
-    b = bench_new("bridge_large_render"); bench_run(b, &bench_bridge_large_render, 1000); vec_push(all, b);
-
-    # --- conversion benches (1.6.8) — build step, timed apart from render ---
-    b = bench_new("bridge_large_to_firewall"); bench_run(b, &bench_bridge_large_to_firewall, 1000); vec_push(all, b);
-    b = bench_new("engine_100_agents_to_firewall"); bench_run(b, &bench_engine_100_agents_to_firewall, 200); vec_push(all, b);
-    b = bench_new("pe_validate_100_agents"); bench_run(b, &bench_pe_validate_100_agents, 200); vec_push(all, b);
-    b = bench_new("geoip_10_countries_to_firewall"); bench_run(b, &bench_geoip_10_countries_to_firewall, 10000); vec_push(all, b);
-    b = bench_new("mesh_to_firewall"); bench_run(b, &bench_mesh_to_firewall, 10000); vec_push(all, b);
-
-    # --- signed rulesets + MCP gate (1.9.0) ---
-    b = bench_new("sign_v1"); bench_run(b, &bench_sign_v1, 500); vec_push(all, b);
-    b = bench_new("verify_v1"); bench_run(b, &bench_verify_v1, 500); vec_push(all, b);
-    b = bench_new("sign_v2"); bench_run(b, &bench_sign_v2, 500); vec_push(all, b);
-    b = bench_new("verify_v2"); bench_run(b, &bench_verify_v2, 500); vec_push(all, b);
-    b = bench_new("verify_v2_1000_rules"); bench_run(b, &bench_verify_v2_1000_rules, 200); vec_push(all, b);
-    b = bench_new("parse_v2"); bench_run(b, &bench_parse_v2, 10000); vec_push(all, b);
-    b = bench_new("mcp_gate_check"); bench_run(b, &bench_mcp_gate_check, 100000); vec_push(all, b);
-    b = bench_new("mcp_dispatch_validate"); bench_run(b, &bench_mcp_dispatch_validate, 100000); vec_push(all, b);
-    b = bench_new("bridge_large_validate"); bench_run(b, &bench_bridge_large_validate, 1000); vec_push(all, b);
-    b = bench_new("diff_compute/100_plain"); bench_run(b, &bench_diff_compute_100_plain, 200); vec_push(all, b);
-    b = bench_new("diff_compute/100_nft"); bench_run(b, &bench_diff_compute_100_nft, 200); vec_push(all, b);
-    b = bench_new("addr_canon/ipv6"); bench_run(b, &bench_addr_canon_ipv6, 100000); vec_push(all, b);
-    b = bench_new("diff_strip_state"); bench_run(b, &bench_diff_strip_state, 100000); vec_push(all, b);
-
-    bench_report_all(all);
+    _bench_rows = vec_new();
+    var pass = 0;
+    while (pass < _BENCH_PASSES) {
+        _bench_pass();
+        pass = pass + 1;
+    }
+    bench_report_all(_bench_rows);
     return 0;
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

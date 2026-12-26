@@ -62,7 +62,7 @@ fn main() {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);
 ```
 
 ### Custom rules
@@ -153,11 +153,11 @@ var ports = vec_new();
 vec_push(ports, 80); vec_push(ports, 443); vec_push(ports, 8080);
 
 var r = rule_new(verdict_accept());
-var res = rule_matching_ports(r, PROTO_TCP, ports);
+var mt, mv = rule_matching_ports(r, PROTO_TCP, ports);
 
 # Every element is validated up front — one bad address fails the whole
 # call and leaves the rule untouched, rather than silently dropping it.
-if (is_err_result(res) == 1) { return 1; }
+if (is_err_result(mt) == 1) { return 1; }
 ```
 
 ### Dry run
@@ -166,11 +166,12 @@ if (is_err_result(res) == 1) { return 1; }
 var fw = basic_host_firewall();
 firewall_set_dry_run(fw, 1);
 
-# Validates and renders, but never spawns nft.
-var r = apply_firewall(fw);
+# Validates and renders, but never applies.
+var at, av = apply_firewall(fw);
 
-# nein_diff honors the same flag — it returns the ops it WOULD have applied.
-var ops = payload(nein_diff(fw));
+# nein_diff honors the same flag: it still reads the live ruleset, and returns
+# the ops it WOULD have applied. `ops` is a Vec when `dt` is Ok.
+var dt, ops = nein_diff(fw);
 ```
 
 ### Idempotent apply (live-rule diff)
@@ -184,16 +185,15 @@ var fw = basic_host_firewall();
 # every target rule re-added IN ORDER. Rule order is nftables' evaluation
 # semantics, so a minimal-delta append would silently reorder (fixed 1.6.10).
 # All ops go out as one atomic `nft -f -` batch.
-var r = nein_diff(fw);
-if (is_ok(r) == 1) {
-    var ops = payload(r);
+var dt, ops = nein_diff(fw);
+if (is_ok(dt) == 1) {
     # vec_len(ops) == 0 means the live ruleset already matched the target.
 }
 ```
 
 `nein_diff` validates the whole target firewall before rendering anything, and
 honors the dry-run flag — with `firewall_set_dry_run(fw, 1)` it returns the ops
-it *would* have applied without touching nft.
+it *would* have applied. It reads the live ruleset either way, so it needs nft.
 
 ### Multi-agent policy engine
 
@@ -235,7 +235,8 @@ cyrius lib sync                        # sync declared stdlib subset from pinned
 cyrius deps                            # resolve git bundles into ./lib/
 cyrius build src/main.cyr build/nein   # compile (x86_64)
 cyrius build --aarch64 src/main.cyr build/nein-aarch64
-cyrius test tests                      # all suites (1,432 unit + 41 integration assertions + nft load, grammar, diff-convergence and family tests)
+cyrius test tests                      # all suites (1,432 unit + 73 integration assertions + nft load, grammar, diff-convergence and family tests)
+scripts/doctest.sh                     # run the examples in src/ comments
 cyrius bench tests/nein.bcyr           # run benchmarks (64 benchmarks)
 cyrius fuzz                            # 7 per-target fuzz drivers
 ```

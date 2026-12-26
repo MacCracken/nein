@@ -673,8 +673,26 @@ fn _sign_verify_v2(signed: i64, pubkey: i64, scope: cstring, min_seq: i64, now: 
 
 # Verify a v2 envelope for `scope`, accepting only seq >= min_seq and, when
 # the envelope has an expiry, now <= not_after (`now` in unix seconds, from a
-# clock the caller trusts). Ok(seq) | Err. Fail-closed; a v1 envelope is
-# Err(NEIN_ERR_SIG_VERSION).
+# clock the caller trusts; it must be > 0 even without an expiry). Ok(seq) |
+# Err. Fail-closed; a v1 envelope is Err(NEIN_ERR_SIG_VERSION).
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> include "lib/thread.cyr"
+# >>> include "lib/thread_local.cyr"
+# >>> include "lib/sigil.cyr"
+# >>> include "src/lib/sign.cyr"
+# >>> var sk = alloc(64);
+# >>> var pk = alloc(32);
+# >>> sign_keygen(sk, pk);
+# >>> var body = firewall_render(basic_host_firewall());
+# >>> var now = 1766620800;
+# >>> var st, env = sign_ruleset_body_v2(body, sk, "ops", "edge-1", 7, 1767225600);
+# >>> var a, seq = verify_ruleset_v2(env, pk, "edge-1", 7, now);
+# >>> var b, b_v = verify_ruleset_v2(env, pk, "edge-2", 7, now);   # another scope
+# >>> var c, c_v = verify_ruleset_v2(env, pk, "edge-1", 8, now);   # below the floor: a replay
+# >>> var refused = nein_err_code(b, b_v) == NEIN_ERR_SIG_SCOPE && nein_err_code(c, c_v) == NEIN_ERR_SIG_STALE;
+# >>> syscall(SYS_EXIT, is_ok(a) == 1 && seq == 7 && refused);
+# === 1
 fn verify_ruleset_v2(signed: i64, pubkey: i64, scope: cstring, min_seq: i64, now: i64): i64 {
     var r_t, r_v = _sign_verify_v2(signed, pubkey, scope, min_seq, now);
     if (is_err_result(r_t) == 1) { return Err(r_v); }

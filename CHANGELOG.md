@@ -4,6 +4,146 @@ All notable changes to nein are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.9.4] — 2026-12-24
+
+**The toolchain moves from cyrius 6.7.18 to 6.7.24, and every dependency to its newest release that
+builds on it.** No public function is added, changed or removed, and no answer changes: `dist/nein.cyr`
+and `dist/nein-mcp.cyr` differ from 1.9.3's only in comments and the version line. On cyrius 6.7.18,
+where daimon, stiva and aegis are pinned, the core bundle still builds and renders the same host firewall.
+
+New are examples in the source that CI builds and runs, and a test that runs `nein_diff` from end to
+end. **1,432 unit + 73 integration** assertions (was 1,432 + 41), 64 benchmarks, 7 fuzz drivers.
+
+### Changed
+
+| | 1.9.3 | 1.9.4 |
+|---|---|---|
+| cyrius | 6.7.18 | 6.7.24 |
+| libro | 2.11.3 | 2.15.0 |
+| majra | 2.13.0 | 2.13.1 |
+| bote-core | 3.8.15 | 3.9.0 |
+| sigil | 3.13.15 | 3.14.10 |
+| patra | 1.16.6 | 1.17.3 |
+
+What of this a caller of nein can meet:
+
+- **Signing after `alloc_reset()`.** A program that resets the allocator got wrong public keys from
+  sigil, and refusals of good signatures, until sigil 3.14.5. `dist/nein-mcp.cyr` leaves sigil to the
+  host, so a host gets the fix with its own sigil pin.
+- **The binary is smaller.** `src/main.cyr` built with `CYRIUS_DCE=1` is 29,176 bytes for x86_64
+  (819,200 with 6.7.18) and 2,556,400 for aarch64 (3,702,496).
+- **sigil's and patra's pins follow the same rule as the others:** the newest tag whose own cyrius pin
+  is at or below nein's. Through 1.9.3 they followed the version the toolchain bundles, because that
+  one was compiled whatever nein pinned. At 6.7.24 nein's pin is: `lib/sigil.cyr` is the 3.14.10 tag's
+  bundle, where the toolchain has 3.14.9. sigil from 3.14.11 and patra from 1.17.4 pin
+  cyrius 6.8.0 or later.
+- **The supply-chain gate accepts four more stdlib modules** that arrive undeclared with 6.7.24:
+  `alloc_scope`, `cpuid`, `tls_hostid` and `chrono_tz`. `docs/development/dependencies.md` says what
+  brings each. `lib/` holds 69 files (was 71): bayan no longer includes its Unicode tables.
+- **CI and the release workflow download cyrius's installer to a file and then run it.** Piped into
+  `sh`, a failed download was an empty script, which succeeded, and the job stopped later at
+  `cyrius: not found`. `CONTRIBUTING.md` gives the same recipe.
+- The LICENSE notice now says version 3 only, as the manifest always did.
+
+### Added
+
+- **Runnable examples in the source.** Nine examples in eight modules (`validate`, `rule`, `nat`,
+  `config`, `firewall`, `diff`, `error`, `sign`) show a call and what it answers: a rule and the line
+  it renders to, a firewall refused for a `dnat` below a filter chain, a diff against a listing, a
+  signed envelope refused in another scope and on replay. `scripts/doctest.sh` builds and runs each in
+  CI with `cyrius doctest`, whose format the roadmap had been waiting for. The script counts the
+  examples itself, because `cyrius doctest` drops one that has no `# === N` line without a word. A
+  wrong answer, an example that does not compile, one without its answer line, and a tree without
+  examples each fail it (tried).
+
+### Fixed
+
+- **The supply-chain gate failed at random on a busy machine**, in two places. Both piped a list into
+  a reader that leaves at the first match (`grep -q`, `awk '… exit'`). The writer then dies of SIGPIPE,
+  and under `pipefail` a match counts as a failure. One place called an accepted module "neither
+  declared nor accepted" in 1 of 25 runs. The other ended the script at a dependency's name, with exit
+  141 and no `FAIL` line: 3 of 18,000 lookups, and a run makes 25. It shows on demand with a manifest
+  whose rows do not fit in a pipe, where 1.9.3's gate always stops and this one passes. Both read a
+  here-string now. `bench-regression.sh` read its `[bench-regression-ack]` tag the same way, and
+  `bench-track.sh` its pass line; both are repaired.
+- **The bench gate failed on a busy machine with nothing slower.** Each benchmark was timed in one go,
+  some in 3 ms, so each saw a different moment of the machine. The gate takes out what slows the whole
+  suite alike, not what hits one benchmark. The suite now runs in 20 passes over all 64, with the same
+  number of iterations in all. In 26 alternating pairs of runs at load 19 to 44 on 16 threads, each
+  judged against its own suite's best, 15 runs of the old suite had a benchmark over its limit, 20
+  different ones, and no run of the new suite had one. The gate also takes each benchmark's best of
+  three runs. When something is still over a limit, it measures again, up to nine runs in all, before it
+  fails. The limits are unchanged. A real slowdown still fails: in recorded runs with one benchmark at a
+  time made 2.5 times slower, for each of the 56 that the gate's floors let it judge, it did in 279 of
+  280 cases. `BENCH_RUNS` and `BENCH_MAX_RUNS` set the numbers, and `bench-track.sh` records the best of
+  nine.
+- **Two gates stopped before their own message.** `api-surface.sh check` failed on a changed surface
+  without saying how to accept it. `bench-regression.sh` ended in bash's `unbound variable` where there
+  was no baseline to read, and without a word when the benchmark run itself failed. Each says why now,
+  and still fails.
+- **Three README examples did not compile.** They bound the `Result` of `rule_matching_ports`,
+  `apply_firewall` and `nein_diff` to one name, or called `payload()`, both gone since cyrius 6.6.0.
+  Every snippet in the README was built and run. The dry-run text also said that a dry `nein_diff` does
+  not touch nft; it reads the live ruleset.
+- **The tests, the benchmark and the README's first program exit through `SYS_EXIT`**, not a literal
+  60, which is Linux's number and not agnos's.
+- **The type-check step no longer lets three kinds of warning through**: `return None();` in a
+  pair-returning function, `refusing to overwrite stdlib leaf`, and `large static data`. cyrius 6.7.24
+  gives none of them on this tree. A build that fails now prints its log. Checked with the real
+  propagation trap added to `error.cyr`, which fails the step.
+- **Statements that were no longer true.** `cyrius coverage` walks `src/` (it reported 1/1 = 100% when
+  the coverage gate was written), and `cyrius doc --check` exits with the number of undocumented
+  functions (it exited 0). agnos has a `fork` now; what it lacks is nftables. `src/` has three
+  `#ifdef`s, all for agnos (the overview and ADR 0003 said none). The roadmap said that CI has real nft
+  load every builder's output. It does not: those tests need nft and a user namespace, and print SKIP
+  without them. The bench gate's limit for benchmarks under 1 µs is 90% (`CONTRIBUTING.md` said 50%). The
+  dependency versions in the threat model were 1.6.5's.
+
+### Tests
+
+- **`tests/integration/diff_apply.tcyr`** (new, 32): `nein_diff`, `diff_apply` and
+  `status_raw_ruleset` were called by no test, only their parts. A stand-in for nft answers the list
+  and keeps what it is sent, so the test needs no root and no nft. It covers a chain in place, a dry
+  run, the exact batch for a chain that differs, a refused batch, a failed listing and an empty op
+  list. It also covers what must stop `nein_diff` before it applies anything, for real and on a dry run:
+  a target that does not validate, a listing with an unbalanced quote, and a live rule without a handle.
+  Each of 14 faults put into `diff.cyr`, one at a time, fails it.
+- Coverage floors raised: API test coverage to **90%** (371/411, was 368), doc coverage to **20%**
+  (83/411, was 80). `cyrius coverage --exec` finds that the tests enter 409 of 410 public functions.
+
+### Performance
+
+The same benchmark file from 1.9.3 on cyrius 6.7.18 and from this release on 6.7.24, 6 alternating
+runs each, the best average of each. The machine was busy (load 70 to 85 on 16 threads), so read
+these as sizes, not as exact values. 63 of the 64 benchmarks got faster, by 44% in the median. nein's
+code is the same: this is the compiler, the stdlib and sigil.
+
+| bench | 1.9.3 | 1.9.4 | |
+|---|---:|---:|---|
+| `verify_v2` | 11.0 ms | 1.75 ms | −84% |
+| `sign_v2` | 3.79 ms | 1.11 ms | −71% |
+| `firewall_1000_rules_render` | 2.96 ms | 1.06 ms | −64% |
+| `firewall_1000_rules_validate` | 805 µs | 360 µs | −55% |
+| `diff_compute/100_nft` | 459 µs | 284 µs | −38% |
+| `rule_render/simple` | 997 ns | 767 ns | −23% |
+| `mcp_gate_check` | 13 ns | 18 ns | +38% |
+
+`mcp_gate_check` is the one that did not. Called in a loop of its own, the same function takes
+10.4 ns where it took 16.0 ns, so the 5 ns come from where the benchmark's code lies.
+
+**A 1.9.4 baseline is recorded** in `docs/benchmarks/history.csv` (64 benchmarks, the best of 9 runs of
+the suite in passes, 2026-12-25T23:58:21Z, at load 14 to 16 on 16 threads). The bench-regression gate
+passed against it in 12 of 12 runs at load 20 to 28. None had to measure again, and no benchmark was more
+than 24.1% over, against limits of 80% and 90%. Compare releases by the table above and not by the two
+baselines: they were recorded under different loads, and only this one in passes.
+
+### Documentation
+
+- **The roadmap loses two blockers.** cyrius parses TOML 1.0 now, and struct fields can be 8, 16 or 32
+  bits wide. Both items say what is still missing: a schema, which is sutra's to design, and a check
+  when a value is stored in a narrow field.
+- `docs/guides/testing.md` has a section on writing an example.
+
 ## [1.9.3] — 2026-11-07
 
 **Validation holds each rule to its table's family and to the hooks of the base chains that reach

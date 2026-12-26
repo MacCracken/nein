@@ -1,6 +1,6 @@
 # Rust → Cyrius Port Completeness Audit
 
-Last refresh: **2026-08-21** (v1.6.8 — `rust-old/` deleted).
+Last refresh: **2026-12-24** (v1.9.4 — the `Cargo.toml` row. Previously v1.6.8 — `rust-old/` deleted).
 
 The record that justified deletion of `rust-old/`, which happened at
 **v1.6.8**. The tree is recoverable from git history at any commit up to
@@ -206,7 +206,7 @@ sections at 1.6.7.
 | `fuzz/fuzz_targets/` (3) | Superset: 5 `fuzz/*.fcyr` drivers. `fuzz_toml_config` is N/A. |
 | `benches/benchmarks.rs` (33) | 48 Cyrius benches as of 1.6.8. Full name-for-name parity except `toml_parse_small` (see the 1.6.8 correction above). |
 | `examples/` (4) | README sections (see above). |
-| `Cargo.toml` | Package metadata (name, keywords, categories, `[features]`, dependency list) — superseded by `cyrius.cyml`. The `[features]` map is the one part with a live counterpart: it became the `#ifdef` module gating described in CLAUDE.md, and every feature listed (`nat` `policy` `inspect` `apply` `builder` `bridge` `engine` `mesh` `mcp` `config` `geoip` `netns`) has a module of the same name in `src/lib/`. Not covered by the v1.6.7 table — added at 1.6.8. |
+| `Cargo.toml` | Package metadata (name, keywords, categories, `[features]`, dependency list) — superseded by `cyrius.cyml`. The `[features]` map is the one part with a live counterpart: it became the choice between two bundles, `dist/nein.cyr` and `dist/nein-mcp.cyr` ([ADR 0003](../decisions/0003-feature-gated-modules.md)), and every feature listed (`nat` `policy` `inspect` `apply` `builder` `bridge` `engine` `mesh` `mcp` `config` `geoip` `netns`) has a module of the same name in `src/lib/`. Not covered by the v1.6.7 table — added at 1.6.8. |
 | `Makefile` | Superseded by `cyrius` subcommands + CI. |
 | `rust-toolchain.toml` | Superseded by the `[package].cyrius` pin. |
 | `deny.toml` (cargo-deny) | **Lifted at 1.6.8** into [`scripts/supply-chain.sh`](../../scripts/supply-chain.sh) + [`supply-chain-policy.md`](supply-chain-policy.md), wired as a CI gate. Not into `cyrius deny`, which despite the name is an include-path checker with no allow-list. |

@@ -259,6 +259,13 @@ fn _nft_ref_reserved(s: cstring, flowtable: i64): i64 {
 # flowtable, ct timeout or define name, or a jump / goto target. Everything
 # validate_identifier checks, and nft's grammar for a name: it starts with a
 # letter or '_', and is no nft keyword (see above).
+#
+# >>> include "tests/doctest_prelude.cyr"
+# >>> var a, a_v = validate_nft_name("web_input");
+# >>> var b, b_v = validate_nft_name("fwd");           # a keyword
+# >>> var c, c_v = validate_nft_name("3f2a");          # starts with a digit
+# >>> syscall(SYS_EXIT, is_ok(a) == 1 && is_err_result(b) == 1 && is_err_result(c) == 1);
+# === 1
 fn validate_nft_name(s: cstring): i64 {
     var vt, vv = validate_identifier(s);
     if (is_err_result(vt) == 1) { return Err(vv); }

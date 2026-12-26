@@ -1,6 +1,6 @@
 # Security Policy
 
-Last refresh: **2026-11-07** (v1.9.3).
+Last refresh: **2026-12-24** (v1.9.4).
 
 ## Scope
 
@@ -116,9 +116,9 @@ threat in the threat model.
 - **Lockfile-pinned deps** (T-8). `cyrius.lock` records the sha256 of
   each resolved dep. `cyrius deps --verify` in CI fails on hash
   mismatch. Cyrius itself is pinned in `cyrius.cyml`
-  (`cyrius = "6.7.18"`). nein's git dep set (`cyrius.cyml` `[deps.*]`,
-  as of 1.9.3): libro 2.11.3, majra 2.13.0, bote 3.8.15 (`bote-core`),
-  sigil 3.13.15, patra 1.16.6 —
+  (`cyrius = "6.7.24"`). nein's git dep set (`cyrius.cyml` `[deps.*]`,
+  as of 1.9.4): libro 2.15.0, majra 2.13.1, bote 3.9.0 (`bote-core`),
+  sigil 3.14.10, patra 1.17.3 —
   sigil + patra carry explicit pins. sakshi dropped out of the git set at
   1.6.5 (libro 2.8.8 no longer pulls it transitively); it now resolves
   from the declared `[deps].stdlib` list against the pinned toolchain

@@ -100,25 +100,36 @@ ACCEPTED_TRANSITIVES=(
                  # lands in lib/ for every consumer; nein reaches none of it
                  # (no cx target). Arrived with the 6.6.2 -> 6.6.6 bump at
                  # 1.6.12 — it does not exist in the 6.6.4 snapshot.
-    "sys"        # `lib/sigil.cyr` includes it directly, and the sigil 3.13.15
-                 # sidecar names it: sigil's `agnosys_uname` calls `sys_uname`
+    "alloc_scope" # cyrius 6.7.19: the state behind alloc_push / alloc_pop.
+                 # `lib/alloc.cyr` includes it. Arrived with the
+                 # 6.7.18 -> 6.7.24 bump at 1.9.4, as did cpuid, tls_hostid
+                 # and chrono_tz below.
+    "sys"        # `lib/sigil.cyr` and `lib/bote-core.cyr` include it, and both
+                 # sidecars name it: sigil's `agnosys_uname` calls `sys_uname`
                  # from lib/sys.cyr rather than a raw syscall(63).
     "boxed"      # cyrius 6.6.0: the boxed Result/Option surface
                  # (tagged_new / boxed_tag / boxed_payload) split out of
                  # tagged.cyr when Result became a register-pair value.
     "hashseed"   # cyrius 6.6.x: per-process randomized hash seeding,
                  # pulled in by hashmap. Closes a hash-flooding DoS.
-    "mmap"       # included by lib/freelist.cyr and lib/thread.cyr.
+    "mmap"       # included by lib/freelist.cyr, lib/thread.cyr and, since
+                 # cyrius 6.7.19, by args, io, regex and thread_local.
     "poison"     # cyrius 6.6.18: allocator poisoning (redzones) behind
                  # `cyrius fuzz --poison`. `lib/alloc.cyr` and
                  # `lib/freelist.cyr` include it unconditionally; inert unless
                  # a harness enables it. Arrived with the 6.6.6 -> 6.6.20 bump.
     "math"       # `lib/bayan.cyr` includes it (6.7.18 snapshot). Arrived with
                  # the 6.7.9 -> 6.7.18 bump at 1.8.1.
-    "unicode"    # the lib/unicode/ family (casefold, categories, normalize
-                 # and their _data / _decode tables, 7 files). `lib/bayan.cyr`
-                 # includes the casefold and categories tables (6.7.18
-                 # snapshot). Arrived with the 6.7.9 -> 6.7.18 bump at 1.8.1.
+    "cpuid"      # `lib/math.cyr` includes it: may this CPU run FMA / AVX2.
+    "tls_hostid" # `lib/net.cyr` includes it for its IPv6 literal parser. It is
+                 # one file of host-name classification, not the TLS stack.
+    "chrono_tz"  # local time. Nothing includes it: `cyrius lib sync` copies it
+                 # beside the declared `chrono`, as it copies hashmap_fast
+                 # beside `hashmap`.
+    "unicode"    # the lib/unicode/ family, now one file: `lib/regex.cyr`
+                 # includes _decode.cyr. The casefold, categories and normalize
+                 # tables came through bayan from 1.8.1 to 1.9.3; bayan 1.11.7
+                 # includes none of them.
 )
 
 if [[ "${1:-}" == "--print" ]]; then
@@ -175,7 +186,10 @@ echo "=== nein supply-chain policy ==="
 echo "$DEP_COUNT git dependencies declared in $MANIFEST"
 echo ""
 
-field() { echo "$DEPS" | awk -F'\t' -v n="$1" -v k="$2" '$1==n && $2==k {print $3; exit}'; }
+# A here-string, not `echo "$DEPS" | awk`: awk leaves at the match, echo dies of
+# SIGPIPE, and pipefail with `set -e` then ends the script at the `url=$(field …)`
+# below with no FAIL line. It did in 3 of 18,000 calls on a busy machine (1.9.4).
+field() { awk -F'\t' -v n="$1" -v k="$2" '$1==n && $2==k {print $3; exit}' <<< "$DEPS"; }
 
 # --- 6: no duplicate declarations -------------------------------------
 # Count SECTION HEADERS, not field rows — each dep contributes several rows to
@@ -314,7 +328,11 @@ else
             # collapse arch / platform variants onto the base module
             base=$(echo "$m" | sed -E 's/_(x86_64_linux|aarch64_linux|linux_common|x86_64_agnos|windows|macos|agnos|win|fast)$//')
         fi
-        echo "$known" | grep -qx "$base" || unknown="$unknown $base"
+        # Not `echo "$known" | grep -q`: grep exits at the first match, echo
+        # then dies of SIGPIPE, and pipefail turns the match into a failure. It
+        # called a listed module unknown in 1 run of 25 on a busy machine
+        # (1.9.4).
+        grep -qxF -- "$base" <<< "$known" || unknown="$unknown $base"
     done < <(find lib -name '*.cyr' | sort)
     # `|| true`: with nothing unknown, grep matches nothing and exits 1, which
     # under `set -e` would kill the script on the assignment.
